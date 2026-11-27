@@ -1,0 +1,230 @@
+{
+  "plain": {
+    "text": "Paris is the capital of France.\n\nSources:\n- https://connect.composio.dev/mcp\n- https://api.alterlab.io/api/v1/search/keyless\n- https://mcp.exa.ai/mcp\n- https://html.duckduckgo.com/html/\n\n_Answered in N s · via OpenCode Go_",
+    "row": {
+      "id": "conv-parity",
+      "client_id": "",
+      "title": "Paris is the capital of",
+      "system_prompt": "",
+      "provider": "opencode-go",
+      "model": "deepseek-v4.1-flash",
+      "reasoning_effort": null,
+      "messages": "[{\"role\":\"user\",\"content\":\"What is the capital of France?\"},{\"role\":\"assistant\",\"content\":\"Paris is the capital of France.\\n\\nSources:\\n- https://connect.composio.dev/mcp\\n- https://api.alterlab.io/api/v1/search/keyless\\n- https://mcp.exa.ai/mcp\\n- https://html.duckduckgo.com/html/\\n\\n_Answered in 1 s · via OpenCode Go_\",\"tools\":[\"research\"]}]",
+      "prompt_tokens": 10,
+      "response_tokens": 5,
+      "cost": 0,
+      "deleted": 0,
+      "owner_id": ""
+    },
+    "calls": []
+  },
+  "reasoning": {
+    "text": "Sunlight scatters off air molecules.\n\nSources:\n- https://connect.composio.dev/mcp\n- https://api.alterlab.io/api/v1/search/keyless\n- https://mcp.exa.ai/mcp\n- https://html.duckduckgo.com/html/\n\n_Answered in N s · via OpenCode Go_",
+    "row": {
+      "id": "conv-parity",
+      "client_id": "",
+      "title": "Sunlight scatters off air molecules",
+      "system_prompt": "",
+      "provider": "opencode-go",
+      "model": "deepseek-v4.1-flash",
+      "reasoning_effort": null,
+      "messages": "[{\"role\":\"user\",\"content\":\"Why is the sky blue?\"},{\"role\":\"assistant\",\"content\":\"Sunlight scatters off air molecules.\\n\\nSources:\\n- https://connect.composio.dev/mcp\\n- https://api.alterlab.io/api/v1/search/keyless\\n- https://mcp.exa.ai/mcp\\n- https://html.duckduckgo.com/html/\\n\\n_Answered in 1 s · via OpenCode Go_\",\"tools\":[\"research\"]}]",
+      "prompt_tokens": 10,
+      "response_tokens": 5,
+      "cost": 0,
+      "deleted": 0,
+      "owner_id": ""
+    },
+    "calls": []
+  },
+  "search-round": {
+    "text": "Cloudflare shipped a new Workers release.\n\nSources:\n- https://blog.cloudflare.com/workers-1\n\n_Answered in N s · via OpenCode Go_",
+    "row": {
+      "id": "conv-parity",
+      "client_id": "",
+      "title": "What did Cloudflare announce this week?",
+      "system_prompt": "",
+      "provider": "opencode-go",
+      "model": "deepseek-v4.1-flash",
+      "reasoning_effort": null,
+      "messages": "[{\"role\":\"user\",\"content\":\"What did Cloudflare announce this week?\"},{\"role\":\"assistant\",\"content\":\"Cloudflare shipped a new Workers release.\\n\\nSources:\\n- https://blog.cloudflare.com/workers-1\\n\\n_Answered in 1 s · via OpenCode Go_\",\"tools\":[\"research\",\"web_search\"]}]",
+      "prompt_tokens": 20,
+      "response_tokens": 10,
+      "cost": 0,
+      "deleted": 0,
+      "owner_id": ""
+    },
+    "calls": []
+  },
+  "routed-research": {
+    "text": "Makhana is foxnut, a popped lotus seed.\n\nSources:\n- https://en.wikipedia.org/wiki/Makhana\n\n_Answered in N s · via OpenCode Go_",
+    "row": {
+      "id": "conv-parity",
+      "client_id": "",
+      "title": "Makhana is foxnut, a popped",
+      "system_prompt": "",
+      "provider": "opencode-go",
+      "model": "deepseek-v4.1-flash",
+      "reasoning_effort": null,
+      "messages": "[{\"role\":\"user\",\"content\":\"What is makhana?\"},{\"role\":\"assistant\",\"content\":\"Makhana is foxnut, a popped lotus seed.\\n\\nSources:\\n- https://en.wikipedia.org/wiki/Makhana\\n\\n_Answered in 1 s · via OpenCode Go_\",\"tools\":[\"research\",\"image_search\"]}]",
+      "prompt_tokens": 10,
+      "response_tokens": 5,
+      "cost": 0,
+      "deleted": 0,
+      "owner_id": ""
+    },
+    "calls": []
+  },
+  "tool-error": {
+    "text": "The search failed, so I cannot confirm the storm's path.\n\n_Answered in N s · via OpenCode Go_",
+    "row": {
+      "id": "conv-parity",
+      "client_id": "",
+      "title": "Search for the latest on the storm.",
+      "system_prompt": "",
+      "provider": "opencode-go",
+      "model": "deepseek-v4.1-flash",
+      "reasoning_effort": null,
+      "messages": "[{\"role\":\"user\",\"content\":\"Search for the latest on the storm.\"},{\"role\":\"assistant\",\"content\":\"The search failed, so I cannot confirm the storm's path.\\n\\n_Answered in 1 s · via OpenCode Go_\",\"tools\":[\"research\"],\"toolErrors\":[\"web_search\"],\"toolErrorDetails\":[{\"name\":\"web_search\",\"ok\":false,\"error\":\"the search provider is down\"}]}]",
+      "prompt_tokens": 20,
+      "response_tokens": 10,
+      "cost": 0,
+      "deleted": 0,
+      "owner_id": ""
+    },
+    "calls": []
+  },
+  "two-calls": {
+    "text": "Both sources describe the same chip.\n\nSources:\n- https://example.com/review\n\n_Answered in N s · via OpenCode Go_",
+    "row": {
+      "id": "conv-parity",
+      "client_id": "",
+      "title": "Compare two sources on the new chip.",
+      "system_prompt": "",
+      "provider": "opencode-go",
+      "model": "deepseek-v4.1-flash",
+      "reasoning_effort": null,
+      "messages": "[{\"role\":\"user\",\"content\":\"Compare two sources on the new chip.\"},{\"role\":\"assistant\",\"content\":\"Both sources describe the same chip.\\n\\nSources:\\n- https://example.com/review\\n\\n_Answered in 1 s · via OpenCode Go_\",\"tools\":[\"research\",\"web_search\",\"read_url\"]}]",
+      "prompt_tokens": 20,
+      "response_tokens": 10,
+      "cost": 0,
+      "deleted": 0,
+      "owner_id": ""
+    },
+    "calls": []
+  },
+  "length-continuation": {
+    "text": "The lighthouse stood alone.\n\nSources:\n- https://connect.composio.dev/mcp\n- https://api.alterlab.io/api/v1/search/keyless\n- https://mcp.exa.ai/mcp\n- https://html.duckduckgo.com/html/\n\n_Answered in N s · via OpenCode Go_",
+    "row": {
+      "id": "conv-parity",
+      "client_id": "",
+      "title": "The lighthouse stood alone",
+      "system_prompt": "",
+      "provider": "opencode-go",
+      "model": "deepseek-v4.1-flash",
+      "reasoning_effort": null,
+      "messages": "[{\"role\":\"user\",\"content\":\"Tell me a long story about a lighthouse.\"},{\"role\":\"assistant\",\"content\":\"The lighthouse stood alone.\\n\\nSources:\\n- https://connect.composio.dev/mcp\\n- https://api.alterlab.io/api/v1/search/keyless\\n- https://mcp.exa.ai/mcp\\n- https://html.duckduckgo.com/html/\\n\\n_Answered in 1 s · via OpenCode Go_\",\"tools\":[\"research\"]}]",
+      "prompt_tokens": 10,
+      "response_tokens": 5,
+      "cost": 0,
+      "deleted": 0,
+      "owner_id": ""
+    },
+    "calls": []
+  },
+  "fast": {
+    "text": "Blue.\n\n_Answered in N s · via OpenCode Go_",
+    "row": {
+      "id": "conv-parity",
+      "client_id": "",
+      "title": "Blue",
+      "system_prompt": "",
+      "provider": "opencode-go",
+      "model": "deepseek-v4.1-flash",
+      "reasoning_effort": "none",
+      "messages": "[{\"role\":\"user\",\"content\":\"Name a colour.\"},{\"role\":\"assistant\",\"content\":\"Blue.\\n\\n_Answered in 1 s · via OpenCode Go_\"}]",
+      "prompt_tokens": 10,
+      "response_tokens": 5,
+      "cost": 0,
+      "deleted": 0,
+      "owner_id": ""
+    },
+    "calls": []
+  },
+  "six-tools": {
+    "text": "Six notes collected.\n\nSources:\n- https://developers.cloudflare.com/changelog\n\n_Data: Cloudflare_\n\n_Answered in N s · via OpenCode Go_",
+    "row": {
+      "id": "conv-parity",
+      "client_id": "",
+      "title": "Collect six migration notes from Cloudflare.",
+      "system_prompt": "",
+      "provider": "opencode-go",
+      "model": "deepseek-v4.1-flash",
+      "reasoning_effort": null,
+      "messages": "[{\"role\":\"user\",\"content\":\"Collect six migration notes from Cloudflare.\"},{\"role\":\"assistant\",\"content\":\"Six notes collected.\\n\\nSources:\\n- https://developers.cloudflare.com/changelog\\n\\n_Data: Cloudflare_\\n\\n_Answered in 1 s · via OpenCode Go_\",\"tools\":[\"cloudflare\",\"deep_research\"]}]",
+      "prompt_tokens": 30,
+      "response_tokens": 15,
+      "cost": 0,
+      "deleted": 0,
+      "owner_id": ""
+    },
+    "calls": []
+  },
+  "four-calls": {
+    "text": "Four entries checked.\n\nSources:\n- https://developers.cloudflare.com/changelog\n\n_Data: Cloudflare_\n\n_Answered in N s · via OpenCode Go_",
+    "row": {
+      "id": "conv-parity",
+      "client_id": "",
+      "title": "Check four Cloudflare changelog entries.",
+      "system_prompt": "",
+      "provider": "opencode-go",
+      "model": "deepseek-v4.1-flash",
+      "reasoning_effort": null,
+      "messages": "[{\"role\":\"user\",\"content\":\"Check four Cloudflare changelog entries.\"},{\"role\":\"assistant\",\"content\":\"Four entries checked.\\n\\nSources:\\n- https://developers.cloudflare.com/changelog\\n\\n_Data: Cloudflare_\\n\\n_Answered in 1 s · via OpenCode Go_\",\"tools\":[\"cloudflare\"]}]",
+      "prompt_tokens": 20,
+      "response_tokens": 10,
+      "cost": 0,
+      "deleted": 0,
+      "owner_id": ""
+    },
+    "calls": []
+  },
+  "sixty-tools": {
+    "text": "",
+    "row": {
+      "id": "conv-parity",
+      "client_id": "",
+      "title": "Collect sixty changelog entries from Cloudflare.",
+      "system_prompt": "",
+      "provider": "opencode-go",
+      "model": "deepseek-v4.1-flash",
+      "reasoning_effort": null,
+      "messages": "[{\"role\":\"user\",\"content\":\"Collect sixty changelog entries from Cloudflare.\"}]",
+      "prompt_tokens": 0,
+      "response_tokens": 0,
+      "cost": 0,
+      "deleted": 0,
+      "owner_id": ""
+    },
+    "calls": []
+  },
+  "twenty-tools": {
+    "text": "Twenty entries collected.\n\nSources:\n- https://developers.cloudflare.com/changelog\n\n_Data: Cloudflare_\n\n_Answered in N s · via OpenCode Go_",
+    "row": {
+      "id": "conv-parity",
+      "client_id": "",
+      "title": "Collect twenty changelog entries from Cloudflare.",
+      "system_prompt": "",
+      "provider": "opencode-go",
+      "model": "deepseek-v4.1-flash",
+      "reasoning_effort": null,
+      "messages": "[{\"role\":\"user\",\"content\":\"Collect twenty changelog entries from Cloudflare.\"},{\"role\":\"assistant\",\"content\":\"Twenty entries collected.\\n\\nSources:\\n- https://developers.cloudflare.com/changelog\\n\\n_Data: Cloudflare_\\n\\n_Answered in 1 s · via OpenCode Go_\",\"tools\":[\"cloudflare\",\"deep_research\"]}]",
+      "prompt_tokens": 30,
+      "response_tokens": 15,
+      "cost": 0,
+      "deleted": 0,
+      "owner_id": ""
+    },
+    "calls": []
+  }
+}

@@ -1,0 +1,30 @@
+# macOS and editor noise
+.DS_Store
+*.log
+
+# Dependencies and build output
+node_modules/
+dist-app/
+webapp/dist/
+webapp/node_modules/
+
+# Cloudflare state
+.wrangler/
+
+# Secrets: every form this repository uses. Never commit any of these.
+.env
+.env.*
+.*-key
+.mapbox-token
+.onemap-account
+.sync-token
+
+# Local media and generated documents
+media/
+*.pdf
+*.png
+!icon-*.png
+
+# Never publish diagnostics: they contain real questions.
+logs/
+REVIEW-BUNDLE.md

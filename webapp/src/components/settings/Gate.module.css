@@ -1,0 +1,104 @@
+.gate {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--dsw-alias-bg-base);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 320px;
+  padding: 28px 24px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 16px;
+  background: var(--dsw-alias-bg-secondary);
+}
+
+.title {
+  font-size: 22px;
+  line-height: 26px;
+  font-weight: 700;
+  text-align: center;
+  color: var(--dsw-alias-brand-primary);
+}
+
+.subtitle {
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 600;
+  text-align: center;
+  color: var(--dsw-alias-label-primary);
+}
+
+.hint {
+  font-size: 13px;
+  line-height: 18px;
+  text-align: center;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 10px;
+  font-size: 15px;
+  text-align: center;
+  letter-spacing: 4px;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-base);
+}
+
+.input:focus {
+  outline: none;
+  border-color: var(--dsw-alias-brand-primary);
+}
+
+.inputError {
+  border-color: var(--dsw-alias-red, #e5484d);
+}
+
+.error {
+  font-size: 12px;
+  line-height: 16px;
+  text-align: center;
+  color: var(--dsw-alias-red, #e5484d);
+}
+
+.button {
+  padding: 10px 12px;
+  border: none;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #fff;
+  background: var(--dsw-alias-brand-primary);
+}
+
+.button:disabled {
+  opacity: 0.5;
+}
+
+/* 主密钥通道的切换链接：弱化的文字按钮 */
+.switchMode {
+  margin-top: 4px;
+  appearance: none;
+  background: transparent;
+  border: 0;
+  padding: 6px 4px;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-caption);
+  cursor: pointer;
+  text-decoration: underline;
+}

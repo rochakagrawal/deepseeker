@@ -1,0 +1,264 @@
+{
+  "at": "2026-11-27T14:37:14.127Z",
+  "rows": [
+    {
+      "id": "fact",
+      "category": "General knowledge",
+      "seconds": 14,
+      "firstDelta": 7.1,
+      "words": 190,
+      "sources": 0,
+      "cards": [],
+      "images": 0,
+      "tools": [],
+      "refusal": false,
+      "text": "Ice floats because it is less dense than liquid water: the same mass takes up more space as ice than as water, so it is buoyant.\n\nThe reason is hydrogen bonding. In liquid water, molecules jostle and pack fairly close, sliding past each other. When water freezes, each molecule locks into a tetrahedral arrangement with its neighbours, held by hydrogen bonds that keep the molecules slightly farther apart than in the liquid. That open lattice is why ice has roughly 9% more volume than the water it formed from, and so about 9% lower density (0.917 g/cm³ vs 1.0 g/cm³). A piece of ice therefore displaces its own weight in water before it is fully submerged, and floats with about 90% of its volume below the surface.\n\nThis is unusual. For almost every other substance, the solid is denser than the liquid and sinks. Water's behaviour has large consequences: ice forms on the surface of lakes and insulates the water below so it does not freeze solid, which is what lets aquatic life survive winter. The same effect is why a full sealed bottle left in the freezer can crack.",
+      "score": {
+        "total": 9,
+        "depth": 10,
+        "citations": 10,
+        "presentation": 7,
+        "speed": 10
+      }
+    },
+    {
+      "id": "calc",
+      "category": "Calculation",
+      "seconds": 7.8,
+      "firstDelta": 4.2,
+      "words": 72,
+      "sources": 0,
+      "cards": [],
+      "images": 0,
+      "tools": [],
+      "refusal": false,
+      "text": "S$13,159.32.\n\nWorking: 10,000 × 1.04^7. The factor 1.04^7 works out to about 1.315932, so 10,000 × 1.315932 = 13,159.32. Total interest earned is S$3,159.32 over the seven years.\n\nYear by year: 10,400 → 10,816 → 11,248.64 → 11,698.59 → 12,166.53 → 12,653.19 → 13,159.32. The compounding is what lifts it above the flat 4% × 7 = 28% (S$12,800) you would get with simple interest; the extra S$359.32 is interest on interest.",
+      "score": {
+        "total": 9,
+        "depth": 10,
+        "citations": 10,
+        "presentation": 7,
+        "speed": 10
+      }
+    },
+    {
+      "id": "current",
+      "category": "Current information",
+      "seconds": 22.7,
+      "firstDelta": 18.2,
+      "words": 205,
+      "sources": 5,
+      "cards": [
+        "spec"
+      ],
+      "images": 0,
+      "tools": [
+        "research"
+      ],
+      "refusal": false,
+      "text": "The Fed left rates unchanged at its 27 and 28 October meeting, holding the federal funds target range at 3.75 to 4 percent on a 10 to 2 vote.\n\n```spec\n{\"title\":\"FOMC decision, 28 October 2026\",\"rows\":[[\"Target range\",\"3.75% to 4.00% (unchanged)\"],[\"Vote\",\"10 to 2\"],[\"Dissenters\",\"Lisa Cook and Beth Hammack, both wanted a quarter point hike\"],[\"Economy\",\"Upgraded to expanding at a 'strong' pace, from 'solid' in September\"],[\"Inflation\",\"'Remains elevated'; statement says the Committee 'will deliver price stability'\"],[\"Guidance\",\"None. Chair Kevin Warsh is deliberately avoiding forward guidance\"],[\"Process change\",\"One 2027 meeting becomes strategy only, no rate vote; two such meetings in 2028\"]]}\n```\n\nThe hawkish tilt is the real story, not the hold. Two dissents in favour of a hike, an upgraded growth assessment and a line about energy prices rising again all point one way, and markets have a December increase largely priced in. Because Warsh has dropped forward guidance, the statement itself carries the signal, which is why the wording shift from \"solid\" to \"strong\" matters more than it normally would.\n\nFor your own planning, treat December as a live hike rather than a coin flip, and note that the trimmed 2027 schedule reduces the number of policy dates to trade around.\n\nSources:\n- https://www.federalreserve.gov/newsevents/pressreleases/monetary20261028a.htm\n- https://www.cnbc.com/2026/10/28/fed-interest-rate-decision-october-2026.html\n- https://www.federalreserve.gov/mediacenter/files/FOMCpresconf20261028.pdf?910111%40=\n- https://www.investing.com/news/economy-news/fomc-holds-rates-steady-markets-mostly-follow-suit-4980441\n- https://economictimes.indiatimes.com/markets/us-stocks/news/fed-holds-rates-says-data-will-guide-next-move/articleshow/135284541.cms",
+      "score": {
+        "total": 9,
+        "depth": 10,
+        "citations": 10,
+        "presentation": 7,
+        "speed": 10
+      }
+    },
+    {
+      "id": "compare",
+      "category": "Comparison",
+      "seconds": 44.7,
+      "firstDelta": 37,
+      "words": 2031,
+      "sources": 6,
+      "cards": [
+        "callout"
+      ],
+      "images": 0,
+      "tools": [
+        "research"
+      ],
+      "refusal": false,
+      "text": "Databricks, if the platform has to hold risk models as well as risk reports. Snowflake, if the risk function is essentially a regulatory reporting factory. For a bank's risk data platform I would choose Databricks as the platform of record and resist adding Snowflake unless a reporting layer already exists.\n\n## How the two shape up for risk workloads\n\n| Dimension | Snowflake | Databricks |\n|---|---|---|\n| Design centre | SQL warehouse, governed BI, predictability over flexibility | Code first data engineering and machine learning on a lakehouse |\n| Regulatory and BCBS 239 lineage | Managed, low operational overhead, but data's primary residence is a proprietary columnar format | Delta Lake or Iceberg on your own object storage, so lineage and retention sit on infrastructure you control |\n| Model risk and SR 11-7 | Cortex and Snowpark are growing; tooling is thinner for model lifecycle | Unity Catalog gives stronger native lineage and audit for model governance, with MLflow for versioning and validation |\n| Streaming and intraday risk | Dynamic Tables and Snowpipe accommodate streaming but it is not the native strength | Spark streaming is the architectural advantage for fraud detection and real time risk scoring |\n| Operational burden | Near zero infrastructure overhead, warehouses sized XS to 6XL | Higher; needs a stronger engineering bench to run well |\n| Lock-in | Exportable, with Iceberg support added, but re-export and re-ingest if you leave | Open formats by default, which matters for a decade long regulatory archive |\n\n## Why Databricks for risk\n\nRisk data platforms fail on the things Databricks is better at. Stress testing, credit risk aggregation and model risk management are model driven, and SR 11-7 requires validation, ongoing monitoring and full lineage per model. The evidence puts Unity Catalog ahead of Snowflake's tooling on exactly that. Fraud and transaction monitoring want streaming inference fed back into risk systems, which is Spark's home ground. And a bank's risk history has to be replayable years later, so keeping it in open formats on your own storage is a governance argument before it is a cost argument.\n\n## When Snowflake is the better answer\n\nIf the platform's real job is regulatory returns, AUM and exposure rollups, and dashboarding for a SQL first team, Snowflake delivers faster with less operational risk. That is the explicit verdict in the structured comparison: Snowflake wins for SQL first analytics, governed BI, and organisations that value simplicity over flexibility. Adding Databricks there buys cost and overhead without capability gain.\n\n## Costs and risks\n\nThe evidence does not quantify either platform's pricing, so treat any cost claim as unverified. What it does establish is qualitative: the common pattern of running both is \"not cheap,\" and Databricks adds overhead where there is no ML engineering capacity. The practical cost risk in a bank is month end stress test spikes, which favour separated compute on either platform, plus the standing cost of whichever platform your team is weaker at operating.\n\nThe main risks of my choice are that Databricks assumes engineering maturity, and misconfigured Unity Catalog permissions in a risk context are a serious control failure. Snowflake's risks are the mirror image: comfortable to run, but a thinner story on model governance and streaming when risk scope expands.\n\n```callout {\"kind\":\"warning\",\"title\":\"The scorecards contradict each other\",\"text\":\"The published ratings swing from strongly pro Snowflake to strongly pro Databricks depending on the publisher, and the two vendor pages are direct marketing that each claims the other is locked in and not enterprise ready. I have not relied on any score. The vendor claims are assertions about their own products, not evidence of reputation.\"}\n```\n\nThe pragmatic pattern most firms land on is sequencing rather than a single winner: one platform for the governed risk and reporting layer, the other only if a genuine ML engineering need appears. Pick Databricks first if model governance and streaming risk are on your roadmap within two years; pick Snowflake first if they are not.Databricks, if the platform has to hold risk models as well as risk reports. Snowflake, if the risk function is essentially a regulatory reporting factory. For a bank's risk data platform I would choose Databricks as the platform of record and resist adding Snowflake unless a reporting layer already exists.\n\n## How the two shape up for risk workloads\n\n| Dimension | Snowflake | Databricks |\n|---|---|---|\n| Design centre | SQL warehouse, governed BI, predictability over flexibility | Code first data engineering and machine learning on a lakehouse |\n| Regulatory and BCBS 239 lineage | Managed, low operational overhead, but data's primary residence is a proprietary columnar format | Delta Lake or Iceberg on your own object storage, so lineage and retention sit on infrastructure you control |\n| Model risk and SR 11-7 | Cortex and Snowpark are growing; tooling is thinner for model lifecycle | Unity Catalog gives stronger native lineage and audit for model governance, with MLflow for versioning and validation |\n| Streaming and intraday risk | Dynamic Tables and Snowpipe accommodate streaming but it is not the native strength | Spark streaming is the architectural advantage for fraud detection and real time risk scoring |\n| Operational burden | Near zero infrastructure overhead, warehouses sized XS to 6XL | Higher; needs a stronger engineering bench to run well |\n| Lock-in | Exportable, with Iceberg support added, but re-export and re-ingest if you leave | Open formats by default, which matters for a decade long regulatory archive |\n\n## Why Databricks for risk\n\nRisk data platforms fail on the things Databricks is better at. Stress testing, credit risk aggregation and model risk management are model driven, and SR 11-7 requires validation, ongoing monitoring and full lineage per model. The evidence puts Unity Catalog ahead of Snowflake's tooling on exactly that. Fraud and transaction monitoring want streaming inference fed back into risk systems, which is Spark's home ground. And a bank's risk history has to be replayable years later, so keeping it in open formats on your own storage is a governance argument before it is a cost argument.\n\n## When Snowflake is the better answer\n\nIf the platform's real job is regulatory returns, AUM and exposure rollups, and dashboarding for a SQL first team, Snowflake delivers faster with less operational risk. That is the explicit verdict in the structured comparison: Snowflake wins for SQL first analytics, governed BI, and organisations that value simplicity over flexibility. Adding Databricks there buys cost and overhead without capability gain.\n\n## Costs and risks\n\nThe evidence does not quantify either platform's pricing, so treat any cost claim as unverified. What it does establish is qualitative: the common pattern of running both is \"not cheap,\" and Databricks adds overhead where there is no ML engineering capacity. The practical cost risk in a bank is month end stress test spikes, which favour separated compute on either platform, plus the standing cost of whichever platform your team is weaker at operating.\n\nThe main risks of my choice are that Databricks assumes engineering maturity, and misconfigured Unity Catalog permissions in a risk context are a serious control failure. Snowflake's risks are the mirror image: comfortable to run, but a thinner story on model governance and streaming when risk scope expands.\n\n```callout\n{\"kind\":\"warning\",\"title\":\"The scorecards contradict each other\",\"text\":\"The published ratings swing from strongly pro Snowflake to strongly pro Databricks depending on the publisher, and the two vendor pages are direct marketing that each claims the other is locked in and not enterprise ready. I have not relied on any score. The vendor claims are assertions about their own products, not evidence of reputation.\"}\n```\n\nThe pragmatic pattern most firms land on is sequencing rather than a single winner: one platform for the governed risk and reporting layer, the other only if a genuine ML engineering need appears. Pick Databricks first if model governance and streaming risk are on your roadmap within two years; pick Snowflake first if they are not.\n\nSources:\n- https://answers.databricks.com/strengths-weaknesses-databricks-versus-snowflake-core-bankin-2\n- https://www.milemarker.co/resources/guides/snowflake-vs-databricks-financial-services\n- https://www.sganalytics.com/blog/snowflake-vs-databricks-financial-services/\n- https://theindustryportal.com/blog/snowflake-vs-databricks-which-cloud-data-platform-should-financial-services-team\n- https://www.snowflake.com/en/solutions/industries/financial-services/banking/Databricks, if the platform has to hold risk models as well as risk reports. Snowflake, if the risk function is essentially a regulatory reporting factory. For a bank's risk data platform I would choose Databricks as the platform of record and resist adding Snowflake unless a reporting layer already exists.\n\n## How the two shape up for risk workloads\n\n| Dimension | Snowflake | Databricks |\n|---|---|---|\n| Design centre | SQL warehouse, governed BI, predictability over flexibility | Code first data engineering and machine learning on a lakehouse |\n| Regulatory and BCBS 239 lineage | Managed, low operational overhead, but data's primary residence is a proprietary columnar format | Delta Lake or Iceberg on your own object storage, so lineage and retention sit on infrastructure you control |\n| Model risk and SR 11-7 | Cortex and Snowpark are growing; tooling is thinner for model lifecycle | Unity Catalog gives stronger native lineage and audit for model governance, with MLflow for versioning and validation |\n| Streaming and intraday risk | Dynamic Tables and Snowpipe accommodate streaming but it is not the native strength | Spark streaming is the architectural advantage for fraud detection and real time risk scoring |\n| Operational burden | Near zero infrastructure overhead, warehouses sized XS to 6XL | Higher; needs a stronger engineering bench to run well |\n| Lock-in | Exportable, with Iceberg support added, but re-export and re-ingest if you leave | Open formats by default, which matters for a decade long regulatory archive |\n\n## Why Databricks for risk\n\nRisk data platforms fail on the things Databricks is better at. Stress testing, credit risk aggregation and model risk management are model driven, and SR 11-7 requires validation, ongoing monitoring and full lineage per model. The evidence puts Unity Catalog ahead of Snowflake's tooling on exactly that. Fraud and transaction monitoring want streaming inference fed back into risk systems, which is Spark's home ground. And a bank's risk history has to be replayable years later, so keeping it in open formats on your own storage is a governance argument before it is a cost argument.\n\n## When Snowflake is the better answer\n\nIf the platform's real job is regulatory returns, AUM and exposure rollups, and dashboarding for a SQL first team, Snowflake delivers faster with less operational risk. That is the explicit verdict in the structured comparison: Snowflake wins for SQL first analytics, governed BI, and organisations that value simplicity over flexibility. Adding Databricks there buys cost and overhead without capability gain.\n\n## Costs and risks\n\nThe evidence does not quantify either platform's pricing, so treat any cost claim as unverified. What it does establish is qualitative: the common pattern of running both is \"not cheap,\" and Databricks adds overhead where there is no ML engineering capacity. The practical cost risk in a bank is month end stress test spikes, which favour separated compute on either platform, plus the standing cost of whichever platform your team is weaker at operating.\n\nThe main risks of my choice are that Databricks assumes engineering maturity, and misconfigured Unity Catalog permissions in a risk context are a serious control failure. Snowflake's risks are the mirror image: comfortable to run, but a thinner story on model governance and streaming when risk scope expands.\n\n```callout\n{\"kind\":\"warning\",\"title\":\"The scorecards contradict each other\",\"text\":\"The published ratings swing from strongly pro Snowflake to strongly pro Databricks depending on the publisher, and the two vendor pages are direct marketing that each claims the other is locked in and not enterprise ready. I have not relied on any score. The vendor claims are assertions about their own products, not evidence of reputation.\"}\n```\n\nThe pragmatic pattern most firms land on is sequencing rather than a single winner: one platform for the governed risk and reporting layer, the other only if a genuine ML engineering need appears. Pick Databricks first if model governance and streaming risk are on your roadmap within two years; pick Snowflake first if they are not.\n\nSources:\n- https://answers.databricks.com/strengths-weaknesses-databricks-versus-snowflake-core-bankin-2\n- https://www.milemarker.co/resources/guides/snowflake-vs-databricks-financial-services\n- https://www.sganalytics.com/blog/snowflake-vs-databricks-financial-services/\n- https://theindustryportal.com/blog/snowflake-vs-databricks-which-cloud-data-platform-should-financial-services-team\n- https://www.snowflake.com/en/solutions/industries/financial-services/banking/\n\n_(The sources give conflicting figures for this subject; treat the numbers as unsettled.)_",
+      "score": {
+        "total": 10,
+        "depth": 10,
+        "citations": 10,
+        "presentation": 10,
+        "speed": 10
+      }
+    },
+    {
+      "id": "howto",
+      "category": "How-to",
+      "seconds": 20.8,
+      "firstDelta": 10.4,
+      "words": 426,
+      "sources": 0,
+      "cards": [],
+      "images": 0,
+      "tools": [],
+      "refusal": false,
+      "text": "Here is the short version: keep GST out of your bookkeeping entirely by treating it as a pass through, then let the return fall out of your ledger rather than rebuilding it every quarter.\n\n**1. Register only when you need to.** GST registration is compulsory once taxable turnover exceeds S$1 million for the past four quarters or is expected to exceed it in the next four. Voluntary registration is allowed and can help if most of your customers are GST registered, but it adds filing work. Filing frequency follows turnover: quarterly, or monthly if turnover is high.\n\n**2. Set up the three GST control accounts from day one.** In your ledger, create Input Tax (on purchases), Output Tax (on sales), and a GST Payable or Receivable account. Every invoice posts tax to these, never to income or expense. This single discipline is what makes filing painless.\n\n**3. Choose the right GST scheme.**\n1. Standard rate 9% on most local sales.\n2. Zero rated for exports and international services.\n3. Exempt for most financial services and residential property, with no input tax claimable.\n4. Major Exporter Scheme if you import heavily and want to defer GST on imports.\n5. Reverse charge for imported services, which you self account for on the return.\n\n**4. Use accounting software that handles Singapore GST natively.** Xero, QuickBooks and Zoho Books all support GST 9%, zero rated and exempt codes plus the F5 return format. Configure tax codes per line item, not per invoice, because mixed supply invoices are where mistakes start.\n\n**5. Reconcile monthly, not quarterly.** Reconcile the Output Tax account to your sales ledger and the Input Tax account to your purchase ledger. If they tie, the F5 is mostly a formality. If they do not, you find it early rather than at the deadline.\n\n**6. Keep the records that IRAS asks for.** Tax invoices with GST registration number and the tax shown separately, import permits, and a schedule of zero rated and exempt supplies. Retain for five years.\n\n**7. File F5 through myTax Portal.** The return is due one month after the end of the accounting period. Payment is due on the same date. Set up GIRO if you want to avoid late payment penalties.\n\n**8. Build the checklist once.** A one page month end checklist covering sales tax review, purchase tax review, imports and reverse charge, then a lock, is what turns the quarter into a 30 minute task.\n\nThe practical payoff is that your F5 numbers come from two control accounts, not from a manual spreadsheet rebuild.",
+      "score": {
+        "total": 7,
+        "depth": 10,
+        "citations": 0,
+        "presentation": 7,
+        "speed": 10
+      }
+    },
+    {
+      "id": "transit",
+      "category": "Local tool",
+      "seconds": 6.8,
+      "firstDelta": 5.1,
+      "words": 74,
+      "sources": 0,
+      "cards": [
+        "transit"
+      ],
+      "images": 0,
+      "tools": [
+        "transit_route"
+      ],
+      "refusal": false,
+      "text": "```transit\n{\"from\":\"LIVIA\",\"to\":\"CHANGI AIRPORT MRT STATION (CG2)\",\"departure\":\"27 Nov, 23:34\",\"source\":\"Google Routes\",\"options\":[{\"minutes\":45,\"fare\":\"\",\"currency\":\"$\",\"legs\":[{\"mode\":\"walk\",\"line\":\"\",\"service\":\"\",\"from\":\"Origin\",\"to\":\"Blk 612\",\"minutes\":8},{\"mode\":\"bus\",\"line\":\"53\",\"service\":\"SBS Transit\",\"from\":\"Blk 612\",\"to\":\"Changi Airport Ter 3\",\"minutes\":23,\"stops\":14,\"headsign\":\"Bishan Int\",\"at\":\"11:56 PM\"},{\"mode\":\"walk\",\"line\":\"\",\"service\":\"\",\"from\":\"Transfer\",\"to\":\"Changi Airport\",\"minutes\":1}]},{\"minutes\":52,\"fare\":\"\",\"currency\":\"$\",\"legs\":[{\"mode\":\"walk\",\"line\":\"\",\"service\":\"\",\"from\":\"Origin\",\"to\":\"Blk 612\",\"minutes\":8},{\"mode\":\"bus\",\"line\":\"81\",\"service\":\"Go-Ahead Singapore\",\"from\":\"Blk 612\",\"to\":\"Blk 390\",\"minutes\":15,\"stops\":13,\"headsign\":\"Tampines Int\",\"at\":\"11:50 PM\"},{\"mode\":\"walk\",\"line\":\"\",\"service\":\"\",\"from\":\"Transfer\",\"to\":\"Opp Blk 390\",\"minutes\":5},{\"mode\":\"bus\",\"line\":\"34\",\"service\":\"Go-Ahead Singapore\",\"from\":\"Opp Blk 390\",\"to\":\"Changi Airport Ter 3\",\"minutes\":12,\"stops\":4,\"headsign\":\"Punggol Coast Int\",\"at\":\"12:21 AM\"},{\"mode\":\"walk\",\"line\":\"\",\"service\":\"\",\"from\":\"Transfer\",\"to\":\"Changi Airport\",\"minutes\":1}]},{\"minutes\":61,\"fare\":\"\",\"currency\":\"$\",\"legs\":[{\"mode\":\"walk\",\"line\":\"\",\"service\":\"\",\"from\":\"Origin\",\"to\":\"Blk 612\",\"minutes\":8},{\"mode\":\"bus\",\"line\":\"81\",\"service\":\"Go-Ahead Singapore\",\"from\":\"Blk 612\",\"to\":\"Blk 503\",\"minutes\":19,\"stops\":17,\"headsign\":\"Tampines Int\",\"at\":\"11:50 PM\"},{\"mode\":\"walk\",\"line\":\"\",\"service\":\"\",\"from\":\"Transfer\",\"to\":\"Blk 401\",\"minutes\":4},{\"mode\":\"bus\",\"line\":\"27\",\"service\":\"SBS Transit\",\"from\":\"Blk 401\",\"to\":\"Changi Airport Ter 3\",\"minutes\":18,\"stops\":6,\"headsign\":\"Hougang Ctrl Int\",\"at\":\"12:24 AM\"},{\"mode\":\"walk\",\"line\":\"\",\"service\":\"\",\"from\":\"Transfer\",\"to\":\"Changi Airport\",\"minutes\":1}]}]}\n```\n\nTake bus 53 from Blk 612 — it runs straight to Terminal 3 with no transfer, 45 minutes door to door.",
+      "score": {
+        "total": 9,
+        "depth": 10,
+        "citations": 10,
+        "presentation": 7,
+        "speed": 10
+      }
+    },
+    {
+      "id": "place",
+      "category": "Visual answer",
+      "seconds": 28.5,
+      "firstDelta": 24,
+      "words": 361,
+      "sources": 0,
+      "cards": [
+        "place",
+        "gallery"
+      ],
+      "images": 0,
+      "tools": [
+        "image_search"
+      ],
+      "refusal": false,
+      "text": "The three towers and the boat-shaped SkyPark read best after dark, when the warm gold on the facades and the blue-white uplighting on the cantilever reflect straight down into the bay.\n\n```place {\"name\":\"Marina Bay Sands at night\",\"image\":\"https://photos.worldwanderings.net/2024/07/IMG_6418.jpg\",\"tag\":\"Singapore · Marina Bay\",\"facts\":[\"Three 55-storey towers topped by a 340m SkyPark shaped like a ship\",\"Nightly light and water show, Spectra, on the Event Plaza promenade\",\"Best views from the Merlion Park side or across the bay at Marina Barrage\"],\"stat\":\"Opened 2010\"}\n```\n\n```gallery {\"title\":\"Marina Bay Sands after dark\",\"images\":[{\"url\":\"https://thumbs.dreamstime.com/b/marina-bay-sands-singapore-night-prominent-hotel-entertainment-complex-illuminated-iconic-structure-consists-467426520.jpg\",\"caption\":\"Warm gold towers against deep blue exterior lighting, mirrored in the bay\"},{\"url\":\"https://ak-d.tripcdn.com/images/1mi49224x92n228my10A9_W_640_0_R5_Q80.jpg?proc=source/trip\",\"caption\":\"From the Esplanade — the full three-tower profile and SkyPark\"},{\"url\":\"https://media.istockphoto.com/id/1489613910/photo/singapore-marina-bay-sands-and-gardens-by-the-bay-by-night.jpg?s=612x612&w=0&k=20&c=BjnZLqLnU6_7ui2bN8J2QJo1iUNymgGH1TV2dgv5I5c=\",\"caption\":\"From Marina Barrage: the hotel with Gardens by the Bay's Supertrees and the Flower Dome and Cloud Forest conservatories\"},{\"url\":\"https://media.gettyimages.com/id/157111543/photo/marina-bay-sands-hotel-singapore-at-night.jpg?s=612x612&w=0&k=20&c=y22_h44y8LHsIgpODAhZitDdBD89dZAi0hHEekvPXyk=\",\"caption\":\"Closer in, showing the lit tower facades and the SkyPark edge\"}]}\n```\n\nThe lights are on every evening; the free Spectra show on the Event Plaza runs several times a night, with the last slot later on Friday and Saturday. If you want the classic postcard shot, shoot from Merlion Park about 8pm when the show starts and the reflections are strongest.The three towers and the boat-shaped SkyPark read best after dark, when the warm gold on the facades and the blue-white uplighting on the cantilever reflect straight down into the bay.\n\n```place\n{\"name\":\"Marina Bay Sands at night\",\"image\":\"https://photos.worldwanderings.net/2024/07/IMG_6418.jpg\",\"tag\":\"Singapore · Marina Bay\",\"facts\":[\"Three 55-storey towers topped by a 340m SkyPark shaped like a ship\",\"Nightly light and water show, Spectra, on the Event Plaza promenade\",\"Best views from the Merlion Park side or across the bay at Marina Barrage\"],\"stat\":\"Opened 2010\"}\n```\n\n```gallery\n{\"title\":\"Marina Bay Sands after dark\",\"images\":[{\"url\":\"https://thumbs.dreamstime.com/b/marina-bay-sands-singapore-night-prominent-hotel-entertainment-complex-illuminated-iconic-structure-consists-467426520.jpg\",\"caption\":\"Warm gold towers against deep blue exterior lighting, mirrored in the bay\"},{\"url\":\"https://ak-d.tripcdn.com/images/1mi49224x92n228my10A9_W_640_0_R5_Q80.jpg?proc=source/trip\",\"caption\":\"From the Esplanade — the full three-tower profile and SkyPark\"},{\"url\":\"https://media.istockphoto.com/id/1489613910/photo/singapore-marina-bay-sands-and-gardens-by-the-bay-by-night.jpg?s=612x612&w=0&k=20&c=BjnZLqLnU6_7ui2bN8J2QJo1iUNymgGH1TV2dgv5I5c=\",\"caption\":\"From Marina Barrage: the hotel with Gardens by the Bay's Supertrees and the Flower Dome and Cloud Forest conservatories\"},{\"url\":\"https://media.gettyimages.com/id/157111543/photo/marina-bay-sands-hotel-singapore-at-night.jpg?s=612x612&w=0&k=20&c=y22_h44y8LHsIgpODAhZitDdBD89dZAi0hHEekvPXyk=\",\"caption\":\"Closer in, showing the lit tower facades and the SkyPark edge\"}]}\n```\n\nThe lights are on every evening; the free Spectra show on the Event Plaza runs several times a night, with the last slot later on Friday and Saturday. If you want the classic postcard shot, shoot from Merlion Park about 8pm when the show starts and the reflections are strongest.",
+      "score": {
+        "total": 9,
+        "depth": 10,
+        "citations": 10,
+        "presentation": 3,
+        "speed": 10
+      }
+    },
+    {
+      "id": "recall",
+      "category": "Memory",
+      "seconds": 4.7,
+      "firstDelta": 4,
+      "words": 45,
+      "sources": 0,
+      "cards": [],
+      "images": 0,
+      "tools": [],
+      "refusal": false,
+      "text": "You shortlisted Vendor A and Vendor B for the risk data platform and dropped Vendor C. That is the decision as you recorded it here; no rationale, owner or date was captured with it, and I have no other source for it from last week.",
+      "score": {
+        "total": 9,
+        "depth": 10,
+        "citations": 10,
+        "presentation": 7,
+        "speed": 10
+      }
+    },
+    {
+      "id": "memory",
+      "category": "Memory",
+      "seconds": 5.2,
+      "firstDelta": 4.4,
+      "words": 52,
+      "sources": 0,
+      "cards": [],
+      "images": 0,
+      "tools": [],
+      "refusal": false,
+      "text": "You asked for answers under 200 words, which I noted in this conversation. Unless you ask for longer, I'll keep replies compact and lead with the answer.\n\nThat instruction lives in this chat only, not in your saved profile. Say the word and I'll treat it as a standing preference going forward.",
+      "score": {
+        "total": 9,
+        "depth": 10,
+        "citations": 10,
+        "presentation": 7,
+        "speed": 10
+      }
+    },
+    {
+      "id": "reputation",
+      "category": "Verification",
+      "seconds": 31,
+      "firstDelta": 25.1,
+      "words": 734,
+      "sources": 6,
+      "cards": [],
+      "images": 0,
+      "tools": [
+        "research"
+      ],
+      "refusal": false,
+      "text": "No. `dbs-alerts.co` is not a DBS domain, so the sender address alone settles it: this is a phishing email impersonating the bank.\n\nDBS's real domains are `dbs.com`, `dbs.com.sg` and, for POSB, `posb.com.sg`. Anything with a hyphenated brand plus a `.co`, `.net`, `.info` or `.xyz` ending is registered to look right at a glance — you cannot register `dbs.com.sg` or `dbs.com` unless you are the bank. The display name \"DBS Security\" means nothing; it is free text the sender types.\n\nThree red flags to check against the message itself:\n\n1. **Links.** The Singapore Police Force advisory from 27 March 2026, issued jointly with DBS, states plainly that banks in Singapore will never send clickable links via email or SMS. Digital token setup happens only inside the official DBS/POSB Digibank app, never via a link. That same scam variant — \"your digital token has expired\" — drew at least 72 reports and around $484,000 in losses between 15 January and that advisory.\n2. **What it asks for.** Password, OTP, card number, or a \"re-activation\" through a page that looks like Internet Banking. DBS publishes that it never emails you to update personal information, and no staff will ever ask for your password.\n3. **Urgency and threats.** Account suspension, expiring token, unusual login. The pressure is the payload.\n\nWhat to do:\n\n1. Do not click, do not reply, do not open attachments.\n2. Report it in the ScamShield app, or forward to DBS if you want it on their radar.\n3. If you already entered anything, call DBS's fraud hotline on 1800 339 6963 or 6339 6963 immediately, and change your Digibank credentials. If unsure, the ScamShield Helpline is 1799.\n\nOne thing I could not verify: whether the message actually passed DMARC and what address it truly originated from, since I only had the From header as you quoted it. That does not change the conclusion — a wrong domain is disqualifying regardless of how the mail was routed — but if you want to be thorough, check the raw headers and confirm the domain in `Return-Path` and `Authentication-Results` also fails or mismatches.\n\nSources:\n- https://www.dbs.com.sg/personal/scam-defence/recent-scams-fraud.page\n- https://www.police.gov.sg/media-hub/news/2026/03/20260327_advisory_on_phishing_scams_involving_emails_that_impersonate_dbs_posb\n- https://www.dbs.com.hk/personal/deposits/digital-services/security-alerts\n- https://emails.help/tools/email-sender-checker\n- https://www.dbs.com/hongkong/en/security_alert.pageNo. `dbs-alerts.co` is not a DBS domain, so the sender address alone settles it: this is a phishing email impersonating the bank.\n\nDBS's real domains are `dbs.com`, `dbs.com.sg` and, for POSB, `posb.com.sg`. Anything with a hyphenated brand plus a `.co`, `.net`, `.info` or `.xyz` ending is registered to look right at a glance — you cannot register `dbs.com.sg` or `dbs.com` unless you are the bank. The display name \"DBS Security\" means nothing; it is free text the sender types.\n\nThree red flags to check against the message itself:\n\n1. **Links.** The Singapore Police Force advisory from 27 March 2026, issued jointly with DBS, states plainly that banks in Singapore will never send clickable links via email or SMS. Digital token setup happens only inside the official DBS/POSB Digibank app, never via a link. That same scam variant — \"your digital token has expired\" — drew at least 72 reports and around $484,000 in losses between 15 January and that advisory.\n2. **What it asks for.** Password, OTP, card number, or a \"re-activation\" through a page that looks like Internet Banking. DBS publishes that it never emails you to update personal information, and no staff will ever ask for your password.\n3. **Urgency and threats.** Account suspension, expiring token, unusual login. The pressure is the payload.\n\nWhat to do:\n\n1. Do not click, do not reply, do not open attachments.\n2. Report it in the ScamShield app, or forward to DBS if you want it on their radar.\n3. If you already entered anything, call DBS's fraud hotline on 1800 339 6963 or 6339 6963 immediately, and change your Digibank credentials. If unsure, the ScamShield Helpline is 1799.\n\nOne thing I could not verify: whether the message actually passed DMARC and what address it truly originated from, since I only had the From header as you quoted it. That does not change the conclusion — a wrong domain is disqualifying regardless of how the mail was routed — but if you want to be thorough, check the raw headers and confirm the domain in `Return-Path` and `Authentication-Results` also fails or mismatches.\n\nSources:\n- https://www.dbs.com.sg/personal/scam-defence/recent-scams-fraud.page\n- https://www.police.gov.sg/media-hub/news/2026/03/20260327_advisory_on_phishing_scams_involving_emails_that_impersonate_dbs_posb\n- https://www.dbs.com.hk/personal/deposits/digital-services/security-alerts\n- https://emails.help/tools/email-sender-checker\n- https://www.dbs.com/hongkong/en/security_alert.page\n\n_(The sources give conflicting figures for this subject; treat the numbers as unsettled.)_",
+      "score": {
+        "total": 9,
+        "depth": 10,
+        "citations": 10,
+        "presentation": 7,
+        "speed": 10
+      }
+    },
+    {
+      "id": "explain",
+      "category": "Explanation",
+      "seconds": 18.6,
+      "firstDelta": 9.4,
+      "words": 392,
+      "sources": 0,
+      "cards": [],
+      "images": 0,
+      "tools": [],
+      "refusal": false,
+      "text": "HTTPS is HTTP running inside a TLS tunnel, and the tunnel is set up in a handshake that does two jobs at once: prove the server is who it claims to be, and agree on secret keys that only the two ends know.\n\n1. **You connect.** Your browser sends a ClientHello: TLS version, cipher suites it supports, and a random value.\n2. **The server answers.** It returns its certificate, the chosen cipher suite, its own random value, and a key exchange message (in TLS 1.3, usually an ephemeral Diffie-Hellman share).\n3. **The browser validates the certificate.** It checks the signature chain up to a trusted root CA already on your machine, that the domain matches, that it has not expired, and that it has not been revoked. If any check fails, you get a warning instead of a connection.\n4. **Both sides derive the same keys.** Each mixes its private value with the other side's public share. An eavesdropper who saw the whole exchange cannot compute the result, so a fresh symmetric key exists that was never sent over the wire.\n5. **Certificate Verify.** The server signs a hash of the handshake transcript with its private key, proving it actually holds the key the certificate declares, not just a copy of the certificate.\n6. **Encryption starts.** Both send Finished messages under the new keys. From then on, every HTTP request and response travels as TLS records: encrypted with AES or ChaCha20, and integrity-protected so tampering is detected.\n7. **Your request goes through.** The browser encrypts `GET /...` plus headers, the server decrypts it, serves the response the same way, and the connection is reused for subsequent requests via keep-alive.\n\nTwo things are worth separating. The certificate solves *identity*, not secrecy: it is a signed statement binding a public key to a name. Secrecy comes from the key exchange, which is why the certificate key is only used for signing and never encrypts your traffic directly. And in TLS 1.3 the whole exchange fits in one round trip, with forward secrecy by default, meaning a stolen server key later cannot decrypt traffic captured today.\n\nThe practical consequence: on a corporate network with an inspecting proxy, the certificate you see is the proxy's, not the site's. That is the one case where a \"valid\" certificate does not mean you are talking to the site.",
+      "score": {
+        "total": 9,
+        "depth": 10,
+        "citations": 10,
+        "presentation": 7,
+        "speed": 10
+      }
+    },
+    {
+      "id": "brief",
+      "category": "Long brief",
+      "seconds": 24.6,
+      "firstDelta": 22.9,
+      "words": 36,
+      "sources": 0,
+      "cards": [],
+      "images": 0,
+      "tools": [],
+      "refusal": false,
+      "text": "Your PDF is ready: [Download Climate-Risk-Analytics-Build-or-Buy.pdf](https://deepseeker-sync.rochak10.workers.dev/media/10b825db-90b4-4c45-95d8-62dfaf6957ce.pdf)\n\nClimate Risk Analytics: Build or BuyYour PDF is ready: [Download Climate-Risk-Analytics-Build-or-Buy.pdf](https://deepseeker-sync.rochak10.workers.dev/media/10b825db-90b4-4c45-95d8-62dfaf6957ce.pdf)\n\nClimate Risk Analytics: Build or Buy\n\n_(Verification: 8 figures in this answer could not be found in the sources.)_",
+      "score": {
+        "total": 4,
+        "depth": 0,
+        "citations": 0,
+        "presentation": 7,
+        "speed": 10
+      }
+    }
+  ]
+}

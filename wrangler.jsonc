@@ -1,0 +1,56 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "deepseeker-sync",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-01",
+  "rules": [
+    { "type": "Text", "globs": ["**/*.html", "**/*.txt"] },
+    { "type": "Data", "globs": ["**/*.png"] }
+  ],
+  "observability": { "enabled": true },
+  "ai": { "binding": "AI" },
+  // One Durable Object per turn. A turn must outlive the HTTP request that
+  // started it, or leaving the app kills the answer. SQLite-backed, which is
+  // the only kind the Workers Free plan allows.
+  "durable_objects": {
+    "bindings": [
+      { "name": "TURNS", "class_name": "TurnRoom" },
+      // Watches are checked by a timer, not by a cron trigger: the account has
+      // no cron slots left on the Free plan, and a Durable Object alarm has no
+      // account quota at all. The object only exists while a watch does.
+      { "name": "WATCHER", "class_name": "Watcher" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["TurnRoom"] },
+    { "tag": "v2", "new_sqlite_classes": ["Watcher"] }
+  ],
+  "vars": {
+    "STORAGE_LIMIT_BYTES": "104857600",
+    // "free" budgets a turn at 42 subrequests and 150 seconds, which is what
+    // Workers Free allows. Switch to "paid" after upgrading: 900 subrequests,
+    // 10 minutes, 200 tool calls and 80 model rounds per turn.
+    "PLAN": "free",
+    // Links in answers must be absolute; the model otherwise invents a host.
+    "PUBLIC_BASE_URL": "https://deepseeker-sync.rochak10.workers.dev"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "deepseeker-sync",
+      "database_id": "18e5e19e-e437-42b1-9835-df3efa0a0cd1"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "MEDIA",
+      "bucket_name": "deepseeker-media"
+    }
+  ],
+  // The chat-demo web app (React, built from webapp/), served at /app from the
+  // build output. "/" and "/v1/*" match no asset and still reach the Worker,
+  // so the current PWA and the API keep working unchanged.
+  "assets": {
+    "directory": "./dist-app"
+  }
+}

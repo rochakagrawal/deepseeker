@@ -1,0 +1,145 @@
+/**
+ * DeepSeeker service worker.
+ *
+ * The app is one HTML document, so the shell is small. It is cached so the app
+ * opens instantly and still opens when the phone is offline. Everything under
+ * /v1 is live data and is never served stale, with one exception: the last
+ * conversation list is kept so an offline open shows your history instead of an
+ * empty screen.
+ */
+
+const CACHE = "deepseeker-2";
+const SHELL = ["/", "/icon.svg", "/icon-192.png", "/icon-180.png", "/manifest.webmanifest"];
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    caches
+      .open(CACHE)
+      .then((cache) => cache.addAll(SHELL))
+      .then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
+      .then(() => self.clients.claim())
+  );
+});
+
+async function networkFirst(request, cacheKey) {
+  const cache = await caches.open(CACHE);
+  try {
+    const response = await fetch(request);
+    if (response && response.ok) await cache.put(cacheKey || request, response.clone());
+    return response;
+  } catch (error) {
+    const cached = await cache.match(cacheKey || request, { ignoreSearch: true });
+    if (cached) return cached;
+    throw error;
+  }
+}
+
+self.addEventListener("fetch", (event) => {
+  const request = event.request;
+  if (request.method !== "GET") return;
+
+  const url = new URL(request.url);
+
+  // The markdown renderer is imported from a CDN. Keeping a copy is what makes
+  // code blocks and bold text still render when the phone has no network.
+  if (url.href.startsWith("https://cdn.jsdelivr.net/")) {
+    event.respondWith(
+      caches.open(CACHE).then(async (cache) => {
+        const cached = await cache.match(request);
+        if (cached) return cached;
+        const response = await fetch(request);
+        if (response && response.ok) await cache.put(request, response.clone());
+        return response;
+      })
+    );
+    return;
+  }
+
+  if (url.origin !== self.location.origin) return;
+
+  // The document itself: always try the network, fall back to the cached shell.
+  if (request.mode === "navigate") {
+    event.respondWith(networkFirst(request, "/"));
+    return;
+  }
+
+  // The /app build is versioned by its bundle hash and ships new features.
+  // A cache-first copy would make an update tap look like it did nothing,
+  // so /app always goes to the network (the cache is only the offline
+  // fallback).
+  if (url.pathname === "/app" || url.pathname.startsWith("/app/")) {
+    event.respondWith(networkFirst(request, request.url));
+    return;
+  }
+
+  // The conversation list is the one piece of live data worth keeping, so an
+  // offline launch still shows the history that was last seen.
+  if (url.pathname === "/v1/sync") {
+    event.respondWith(networkFirst(request, "/v1/sync"));
+    return;
+  }
+
+  // Everything else under /v1 is per-request data (chat, memory, search) and
+  // must never be answered from a cache.
+  if (url.pathname.startsWith("/v1/")) return;
+
+  // Media is immutable and keyed by UUID, so it is safe to keep.
+  event.respondWith(
+    caches.open(CACHE).then(async (cache) => {
+      const cached = await cache.match(request, { ignoreSearch: true });
+      if (cached) return cached;
+      const response = await fetch(request);
+      if (response && response.ok) await cache.put(request, response.clone());
+      return response;
+    })
+  );
+});
+
+/**
+ * A push message from the Worker. This is what makes a notification arrive when
+ * the app is closed: iOS wakes the service worker, not the page.
+ */
+self.addEventListener("push", (event) => {
+  let payload = { title: "DeepSeeker", body: "Your answer is ready.", url: "/" };
+  try {
+    if (event.data) payload = { ...payload, ...event.data.json() };
+  } catch {
+    // A plain-text payload is still worth showing.
+    if (event.data) payload.body = event.data.text();
+  }
+  event.waitUntil(
+    self.registration.showNotification(payload.title || "DeepSeeker", {
+      body: payload.body || "Your answer is ready.",
+      icon: "/icon-192.png",
+      badge: "/icon-192.png",
+      data: { url: payload.url || "/" },
+      tag: "deepseeker-answer",
+    }),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const target = (event.notification.data && event.notification.data.url) || "/";
+  event.waitUntil(
+    (async () => {
+      const all = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      for (const client of all) {
+        if (client.url.includes(self.location.origin)) {
+          await client.focus();
+          if ("navigate" in client) await client.navigate(target).catch(() => {});
+          return;
+        }
+      }
+      await self.clients.openWindow(target);
+    })(),
+  );
+});

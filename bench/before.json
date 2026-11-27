@@ -1,0 +1,31 @@
+{
+  "note": "Recorded before the evidence fixes of 27 Nov 2026. Only latency was captured by the earlier corpus; quality was not scored at the time, so no quality column is invented here. The two controlled before/after cases below are the ones where the same prompt was measured on both builds.",
+  "corpus": [
+    { "id": "fact", "seconds": 13 },
+    { "id": "calc", "seconds": 13 },
+    { "id": "current", "seconds": 21 },
+    { "id": "compare", "seconds": 31 },
+    { "id": "howto", "seconds": 17 },
+    { "id": "transit", "seconds": 10 },
+    { "id": "place", "seconds": 11 },
+    { "id": "recall", "seconds": 11 },
+    { "id": "memory", "seconds": 9 },
+    { "id": "reputation", "seconds": 55 },
+    { "id": "explain", "seconds": 14 },
+    { "id": "brief", "seconds": 310 }
+  ],
+  "controlled": [
+    {
+      "prompt": "best data platforms for a large financial institution, compared",
+      "before": { "seconds": 10.9, "tools": 0, "sources": 0, "words": 334, "research": false },
+      "after": { "seconds": 27.8, "tools": 1, "sources": 8, "words": 330, "research": true },
+      "why": "The plan marked evidence required; the engine only ran a pre-run when the router picked a tool, and the router said answer directly."
+    },
+    {
+      "prompt": "which Singapore banks are hiring risk analysts right now",
+      "before": { "seconds": 7.7, "tools": 0, "sources": 0, "words": 150, "research": false },
+      "after": { "seconds": 9.0, "tools": 1, "sources": 8, "words": 152, "research": true },
+      "why": "A routed research was deliberately excluded from the pre-run, so nothing searched unless the model asked again."
+    }
+  ]
+}

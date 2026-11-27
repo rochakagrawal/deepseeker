@@ -1,0 +1,51 @@
+/* 航程监视条：旧版 watchStrip 的移植，悬在输入框上方 */
+.strip {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 auto 6px;
+  width: 100%;
+  max-width: 720px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 18px;
+  background: var(--dsw-alias-bg-secondary);
+}
+
+.label {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  color: var(--dsw-alias-label-caption);
+}
+
+.target {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.stop {
+  flex-shrink: 0;
+  appearance: none;
+  background: transparent;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--dsw-alias-brand-primary);
+  border: 1px solid var(--dsw-alias-border-l1);
+  cursor: pointer;
+}

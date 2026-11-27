@@ -1,0 +1,97 @@
+/**
+ * Semantic claim verification, gated and cheap.
+ *
+ * The deterministic audit compares numbers and years. Whether a sentence is
+ * actually supported by a page needs a reader; this asks a fast model to judge
+ * only the claims of a high-stakes answer, returns structured verdicts, and
+ * never rewrites the answer.
+ *
+ * It is deliberately optional: no key, a timeout or bad JSON means "not
+ * verified", never "verified".
+ */
+
+const VERDICTS = ["supported", "unsupported", "contradicted"];
+
+export function parseVerification(raw) {
+  const match = /\{[\s\S]*\}/.exec(String(raw || ""));
+  if (!match) return null;
+  try {
+    const parsed = JSON.parse(match[0]);
+    if (!Array.isArray(parsed.claims)) return null;
+    const claims = parsed.claims
+      .flatMap((entry) => {
+        if (!entry || typeof entry !== "object") return [];
+        const claim = String(entry.claim || "").trim().slice(0, 200);
+        const rawVerdict = String(entry.verdict || "").toLowerCase().trim();
+        const verdict = VERDICTS.includes(rawVerdict)
+          ? rawVerdict
+          : rawVerdict.includes("contradict")
+            ? "contradicted"
+            : rawVerdict.includes("not supported") || rawVerdict.includes("unsupported")
+              ? "unsupported"
+              : rawVerdict.includes("support")
+                ? "supported"
+                : null;
+        if (!claim || !verdict) return [];
+        return [{ claim, verdict, reason: String(entry.reason || "").slice(0, 160) }];
+      })
+      .slice(0, 8);
+    if (claims.length === 0) return null;
+    return {
+      claims,
+      supported: claims.filter((entry) => entry.verdict === "supported").length,
+      unsupported: claims.filter((entry) => entry.verdict === "unsupported").length,
+      contradicted: claims.filter((entry) => entry.verdict === "contradicted").length,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export const verificationPrompt = (answer, evidence) =>
+  [
+    "You are a strict claim verifier. Compare the answer's factual claims with the evidence.",
+    "For each claim say supported, unsupported (evidence does not establish it) or contradicted (evidence says otherwise).",
+    "Do not use outside knowledge. A figure absent from the evidence is unsupported, not false.",
+    'Return JSON only: {"claims":[{"claim":"...","verdict":"supported|unsupported|contradicted","reason":"..."}]}',
+    "",
+    "EVIDENCE:",
+    String(evidence || "").slice(0, 4000),
+    "",
+    "ANSWER:",
+    String(answer || "").slice(0, 2500),
+  ].join("\n");
+
+export async function verifyClaimsWithModel(env, { answer, evidence, fetchImpl = fetch } = {}) {
+  const key = String(env?.GROQ_API_KEY || "").trim();
+  if (!key || !String(answer || "").trim() || !String(evidence || "").trim()) return null;
+  // Same model fallback as the classifier: a key can lose one model without
+  // losing the capability.
+  for (const model of ["openai/gpt-oss-20b", "llama-3.3-70b-versatile", "qwen/qwen3-32b"]) {
+    try {
+      const response = await fetchImpl("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+        body: JSON.stringify({
+          model,
+          messages: [{ role: "user", content: verificationPrompt(answer, evidence) }],
+          temperature: 0,
+          max_tokens: 700,
+        }),
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!response.ok) continue;
+      const body = await response.json();
+      const parsed = parseVerification(body?.choices?.[0]?.message?.content || "");
+      if (parsed) return parsed;
+    } catch (error) {
+      // Try the next model, but leave a trace: a key that has lost a model and
+      // a key that is dead look identical from a null return otherwise.
+      console.log(
+        `claim verification failed on ${model}:`,
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  }
+  return null;
+}

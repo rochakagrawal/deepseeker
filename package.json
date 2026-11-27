@@ -1,0 +1,15 @@
+{
+  "name": "deepseeker-sync",
+  "private": true,
+  "type": "module",
+  "description": "DeepSeeker sync backend — Cloudflare Worker",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "check": "./check.sh"
+  },
+  "dependencies": {
+    "pdf-lib": "^1.17.1",
+    "sarvamai": "^1.1.17",
+    "unpdf": "^1.9.1"
+  }
+}

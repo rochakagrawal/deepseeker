@@ -1,0 +1,59 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const engine = (readFileSync(new URL("../src/index.js", import.meta.url), "utf8") + readFileSync(new URL("../src/stepped.js", import.meta.url), "utf8"));
+const pwa = readFileSync(new URL("../src/pwa.html", import.meta.url), "utf8");
+
+/**
+ * Deep research was a toggle that changed a number and nothing the user could
+ * see: one pre-search, then the search tools were withdrawn, so the answer was
+ * the same or shorter. These pin the parts that make it mean something.
+ */
+test("the chip owns the budget, and deep research keeps the search tools on", () => {
+  // Budgets come from the mode table (Auto 4/4/4, High 8/6/8, Max 12/8/10),
+  // not from deep research and not from ceilings stacked on top of each other.
+  assert.match(engine, /search: plan\.searches/);
+  assert.match(engine, /reads: plan\.reads/);
+  assert.match(engine, /callsPerRound: plan\.perRound/);
+  assert.match(engine, /rounds: plan\.rounds \+ \(isBuild \? 1 : 0\)/);
+});
+
+test("deep research keeps the search tools for the rest of the turn", () => {
+  // A single pre-search and then no search tools is what made the toggle
+  // invisible: the model could never look further.
+  assert.match(engine, /state\.preSearched = !turn\.deepResearch/);
+});
+
+test("the router is told the mode, so its choice can follow it", () => {
+  assert.match(engine, /deps\.routeQuestion\(io\.env, question\.content, turn\.context, \{\s*deep: turn\.deepResearch,?\s*\}\)/);
+  assert.match(engine, /async function routeQuestion\(env, question, context = \[\], options = \{\}\)/);
+  // Deep mode is a policy input now: the classifier says the request needs the
+  // web, and the policy asks for the deeper packet.
+  const policy = readFileSync(new URL("../src/lib/policy.js", import.meta.url), "utf8");
+  assert.match(policy, /pages: deep \? 4 : 3/);
+  assert.match(engine, /deep: options\.deep === true/);
+});
+
+test("a researched answer shows where it came from, from both paths", () => {
+  // research reads pages, so its URLs are citations. Leaving it out of the
+  // source collector meant a researched answer showed no sources at all —
+  // and the router does the first lookup outside the model's tool loop, so
+  // both collectors have to count it.
+  assert.match(
+    engine,
+    /addSources\(state, content\)/,
+    "the model tool loop does not treat research as a source",
+  );
+  assert.match(
+    engine,
+    /addSources\(state, text\)/,
+    "the router path does not collect its evidence as sources",
+  );
+});
+
+test("the turn says it was deep, so the toggle is visible afterwards", () => {
+  assert.match(engine, /if \(turn\.deepResearch\) state\.toolsUsed\.push\(\{ name: "deep_research", ok: true \}\)/);
+  assert.match(pwa, /deep_research: \{ label: "Deep research", icon: "search" \}/);
+  assert.match(pwa, /^\s{8}search:$/m, "the pill refers to an icon that does not exist");
+});

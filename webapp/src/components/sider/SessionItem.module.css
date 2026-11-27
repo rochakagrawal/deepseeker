@@ -1,0 +1,124 @@
+.item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 40px;
+  padding: 9px 6px 9px 10px;
+  border-radius: 12px;
+  font-size: calc(17px * var(--read-scale, 1));
+  line-height: 22px;
+  color: var(--dsw-alias-label-primary);
+  cursor: pointer;
+
+  &.active {
+    background-color: var(--dsw-specific-sidebar-nav-item-active-accent);
+    color: var(--dsw-alias-brand-primary-invert);
+  }
+
+  @media (hover: hover) {
+    &:not(.active):hover {
+      background-color: var(--dsw-specific-sidebar-nav-item-hover);
+    }
+
+    &:hover,
+    &.active {
+      .action {
+        display: flex;
+      }
+    }
+  }
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  line-height: 18px;
+}
+
+.action {
+  display: none;
+  flex-shrink: 0;
+  margin-left: 4px;
+}
+
+/* 菜单打开后，鼠标要离开这一行才够得到浮层；没有这一条，行失去 hover，
+   触发按钮被 display:none 收起，锚点变成空矩形，菜单就跳到左上角。 */
+.item:focus-within .action,
+.item.menuOpen .action {
+  display: flex;
+}
+
+.renameInput {
+  box-sizing: border-box;
+  width: 100%;
+  height: 40px;
+  padding: 0 10px;
+  border-radius: 12px;
+  border: 1px solid var(--dsw-alias-brand-primary);
+  background-color: var(--dsw-specific-input-major);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+}
+
+@media (hover: none) {
+  .action {
+    display: flex;
+  }
+}
+
+@media not all and (min-width: 768px) {
+  .item {
+    height: 44px;
+    padding: 11px 6px 11px 12px;
+    border-radius: 16px;
+    font-size: 16px;
+  }
+
+  .title {
+    line-height: 22px;
+  }
+
+  .renameInput {
+    height: 44px;
+    padding: 0 12px;
+    border-radius: 16px;
+    font-size: 16px;
+  }
+}
+
+/* 键盘选中（↑/↓ / 抽屉）：用演示模板自己的悬停底色，不描边、不加品牌色。
+   选中的那行正好是当前对话时，active 的底色会让位给这个悬停底色——否则
+   「当前对话」和「键盘选中」看起来一样，按 ↓ 也不知道选中了谁；文字同时
+   回到主色，免得压在悬停底色上仍然是对比色。 */
+.item.selected,
+.item.active.selected {
+  background-color: var(--dsw-specific-sidebar-nav-item-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+/* 置顶标记：小、次要色，不抢标题 */
+.pin {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  margin-right: 4px;
+  color: var(--dsw-alias-label-secondary);
+  transform: scale(0.78);
+  transform-origin: center;
+}
+
+/* 「有更新」蓝点：会话在另一台设备更新、尚未打开时显示 */
+.unseenDot {
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  margin-right: 2px;
+  border-radius: 50%;
+  background: #2f7cf6;
+}

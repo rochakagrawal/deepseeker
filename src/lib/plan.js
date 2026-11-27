@@ -1,0 +1,294 @@
+/**
+ * One plan per turn.
+ *
+ * Everything downstream reads this object and nothing else: the engine runs
+ * `steps`, the writer gets `tools.allow` and `prose`, the renderer is told what
+ * the answer must contain, and the verifier checks it did.
+ *
+ * The plan is built from the existing intent/policy decision, but it is not a
+ * copy of it: a field the classifier produced cannot be silently dropped here,
+ * because `presentation` is required and the contract tests reject a plan
+ * without one.
+ */
+
+import { classifyEvidence, looksLikeQuestionnaire } from "./evidence.js";
+import { briefFor } from "./brief.js";
+
+const CARD_FOR = {
+  flight: { kind: "flight", cards: ["flight"], required: true },
+  transit: { kind: "route", cards: ["transit"], required: true },
+  map: { kind: "map", cards: ["map"], required: false },
+  document: { kind: "document", cards: [], required: true },
+  image: { kind: "image", cards: [], required: true },
+  chart: { kind: "chart", cards: ["chart"], required: true },
+  diagram: { kind: "diagram", cards: ["mermaid"], required: true },
+  infographic: { kind: "infographic", cards: ["infographic"], required: true },
+  photo: { kind: "photo", cards: ["place", "gallery"], required: true },
+  text: { kind: "text", cards: [], required: false },
+};
+
+const chartRequest = (text) => /\b(bar|line|pie|column)?\s*(chart|plot|graph)\b/i.test(text);
+// "Show me what Marina Bay Sands looks like" is a request for a photograph of
+// a real place, not for a generated picture of it. The classifier reads the
+// word "image" and proposes generation; the words say otherwise.
+const photoRequest = (text) =>
+  /\b(show me|what does .{2,60} look like|what do .{2,60} look like|show a (?:photo|picture)|photos? of|pictures? of)\b/i.test(
+    text,
+  );
+const generateRequest = (text) =>
+  /\b(generate|draw|create|make|design|imagine)\b[^.]{0,30}\b(image|picture|illustration|logo|artwork)\b/i.test(text);
+const infographicRequest = (text) =>
+  /\b(infographic|one[- ]pager|visual summary|at a glance)\b/i.test(text);
+const architectureRequest = (text) => /\b(architecture|layers?|platform stack)\b/i.test(text);
+const diagramRequest = (text) =>
+  /\b(flow\s*chart|diagram|workflow|architecture|process map|org chart)\b/i.test(text);
+
+/**
+ * What the answer is supposed to contain, decided once.
+ *
+ * `source` says who supplies the data: the engine pre-runs it, or the writer
+ * composes it. A required presentation with `engine` source is guaranteed.
+ */
+const presentationFor = ({ routed, intent, question }) => {
+  const kind = routed?.tool;
+  if (kind === "flight") return { ...CARD_FOR.flight, source: "engine" };
+  if (kind === "transit_route" || kind === "mapbox_route") {
+    return { ...CARD_FOR.transit, source: "engine" };
+  }
+  if (kind === "show_map") return { ...CARD_FOR.map, source: "engine" };
+  if (kind === "create_document") return { ...CARD_FOR.document, source: "engine" };
+  if (kind === "generate_image" || kind === "edit_image") {
+    return { ...CARD_FOR.image, source: "engine" };
+  }
+
+  const text = String(question || "");
+  // A pasted questionnaire is a list of questions about the user, not a
+  // request for a picture, a diagram or a brief.
+  if (looksLikeQuestionnaire(text) && kind !== "none") {
+    return { ...CARD_FOR.text, source: "writer" };
+  }
+  if (looksLikeQuestionnaire(text)) return { ...CARD_FOR.text, source: "writer" };
+  // The classifier's visual verdict comes first: it read the sentence, the
+  // regexes only read words. These branches are the fallback for when the
+  // model said nothing useful, which is common on short or ambiguous asks.
+  if (intent?.visual === "photo" && !generateRequest(text)) {
+    return { ...CARD_FOR.photo, source: "engine" };
+  }
+  if (intent?.visual === "diagram") {
+    return { ...CARD_FOR.diagram, source: "writer" };
+  }
+  // A real subject photographed, not invented: the "show me" case, which was
+  // answered with text before this rule existed.
+  if (photoRequest(text) && !generateRequest(text)) {
+    return { ...CARD_FOR.photo, source: "engine" };
+  }
+  if (intent?.intent === "action" && intent?.proposed === "document") {
+    return { ...CARD_FOR.document, source: "writer" };
+  }
+  if (intent?.intent === "action" && intent?.proposed === "image") {
+    return { ...CARD_FOR.image, source: "writer" };
+  }
+  // A word is not a request. "The architecture spans three regions" in a pasted
+  // background used to force a diagram the writer never drew, and the verifier
+  // then failed the turn. A visual answer needs a verb that asks for one.
+  const visualAsk = /\b(draw|show|design|create|make|build|render|produce|sketch|visuali[sz]e|diagram|chart|plot|map out|illustrate)\b/i.test(
+    text,
+  );
+  const pastedBackground = text.length > 800;
+  if (!pastedBackground && visualAsk) {
+    if (infographicRequest(text)) return { ...CARD_FOR.infographic, source: "writer" };
+    if (architectureRequest(text)) {
+      return { kind: "diagram", cards: ["architecture"], required: true, source: "writer" };
+    }
+    if (diagramRequest(text)) {
+      return { ...CARD_FOR.diagram, source: "writer" };
+    }
+    if (chartRequest(text)) return { ...CARD_FOR.chart, source: "writer" };
+  }
+  return { ...CARD_FOR.text, source: "writer" };
+};
+
+/** The steps the engine runs before the writer is asked to answer. */
+const stepsFor = ({ routed, presentation, question, evidence }) => {
+  const steps = [];
+  if (routed?.tool && routed.tool !== "none") {
+    steps.push({ tool: routed.tool, args: routed.args || {}, why: "routed", required: true });
+  }
+  // A landmark without a photograph is an incomplete answer, not a style
+  // choice. One search returns six pictures: the hero and the grid.
+  // Evidence is a step, not advice in a prompt. The evidence policy decides
+  // whether the answer needs checking; this runs it before the writer.
+  if (evidence.required) {
+    for (const step of steps) {
+      if (step.tool === "research" && step.why === "routed") step.why = "evidence";
+    }
+  }
+  if (evidence.required && !steps.some((step) => step.tool === "research")) {
+    steps.push({
+      tool: "research",
+      args: {
+        query: String(question || "").slice(0, 300),
+        // A default check is one page. Deep modes buy more.
+        pages: evidence.lightweight
+          ? 1
+          : evidence.mode === "decision"
+            ? 3
+            : evidence.mode === "current"
+              ? 2
+              : 3,
+        deep: false,
+      },
+      why: "evidence",
+      required: true,
+    });
+  }
+  if (presentation.kind === "photo" && !steps.some((step) => step.tool === "image_search")) {
+    steps.push({
+      tool: "image_search",
+      args: { query: String(routed?.audit?.topic || question || "").slice(0, 120), count: 6 },
+      why: "presentation",
+      required: true,
+    });
+  }
+  return steps;
+};
+
+const subjectKind = ({ intent, presentation }) => {
+  if (intent?.subject) return intent.subject;
+  if (intent?.intent === "form") return "form";
+  if (presentation.kind === "photo") return "physical";
+  if (presentation.kind === "chart") return "data";
+  if (presentation.kind === "diagram" || presentation.kind === "infographic") return "process";
+  if (presentation.kind === "flight" || presentation.kind === "route") return "data";
+  return "abstract";
+};
+
+const proseFor = (presentation) => {
+  switch (presentation.kind) {
+    case "flight":
+      return { maxWords: 60, structure: ["what changed", "what to do next"] };
+    case "route":
+      return { maxWords: 45, structure: ["one practical sentence"] };
+    case "photo":
+      return {
+        maxWords: 220,
+        structure: ["one-sentence definition", "key facts", "why it matters", "what to do there"],
+      };
+    case "chart":
+      return { maxWords: 120, structure: ["what the numbers say", "the change"] };
+    case "diagram":
+    case "infographic":
+      return { maxWords: 120, structure: ["one-sentence explanation", "the picture"] };
+    default:
+      return { maxWords: 0, structure: [] };
+  }
+};
+
+/**
+ * Build the plan. `decide()` remains the policy authority; this shapes its
+ * answer into the contract the engine and renderer read.
+ */
+export function buildPlan({ intent, routed, question, context = [] } = {}) {
+  // The intent travels too: "is this positively about this conversation or
+  // settled knowledge?" is a judgement only the classifier can make.
+  const evidence = classifyEvidence(question, { routed, modelMode: intent?.evidence, intent });
+  let presentation = presentationFor({ routed, intent, question });
+  // A trust question is an evidence question, not a picture question.
+  const trustQuestion = evidence.mode === "reputation" || evidence.mode === "verification";
+  if (trustQuestion && presentation.kind === "photo") {
+    presentation = { ...CARD_FOR.text, source: "writer" };
+  }
+  // A private or provider-backed tool is its own evidence: the calendar, the
+  // inbox, a flight feed or a market quote does not need web corroboration, and
+  // telling the writer "no sources" for a calendar answer is wrong.
+  const selfEvidentTools = [
+    "gmail_search",
+    "gmail_read",
+    "calendar_list_events",
+    "calendar_free_slots",
+    "flight",
+    "transit_route",
+    "mapbox_route",
+    "show_map",
+    "wolfram",
+    "market",
+  ];
+  // Calendar and mail arrive as delegates on a "none" verdict, so check the
+  // allow-list as well as the routed tool.
+  const selfEvident =
+    selfEvidentTools.includes(routed?.tool) ||
+    (routed?.delegate || []).some((tool) => selfEvidentTools.includes(tool));
+  if (selfEvident) {
+    evidence.required = false;
+    evidence.selfEvident = true;
+  }
+  const steps = stepsFor({ routed, presentation, question, evidence });
+  // A multi-part decision gets a sectioned brief instead of a compact answer.
+  // A questionnaire is never a brief: its sections are the user's questions,
+  // not an argument to build.
+  const brief = looksLikeQuestionnaire(question) ? null : briefFor(String(question || ""));
+  const plan = {
+    version: 1,
+    intent: intent?.intent || "answer",
+    topic: routed?.audit?.topic || intent?.topic || "",
+    subject: { kind: subjectKind({ intent, presentation }) },
+    steps,
+    tools: {
+      allow: Array.isArray(routed?.delegate) ? [...routed.delegate] : [],
+      deny: Array.isArray(routed?.deny) ? [...routed.deny] : [],
+    },
+    presentation,
+    evidence,
+    brief,
+    prose: proseFor(presentation),
+    audit: routed?.audit || {},
+  };
+  // A trust check is about evidence, not pictures: a photograph of the sender
+  // proves nothing and costs a search.
+  if (trustQuestion) {
+    plan.tools.deny = [
+      ...new Set([...plan.tools.deny, "image_search", "generate_image", "edit_image"]),
+    ];
+  }
+  return plan;
+}
+
+/** Fenced blocks present in an answer, by language. */
+export function cardsIn(text) {
+  return new Set([...String(text || "").matchAll(/```([a-z]+)/g)].map((match) => match[1]));
+}
+
+/**
+ * Does the answer contain what the plan said it must?
+ *
+ * This is deterministic: no second model call, no opinion. A missing required
+ * card is a failed post-condition, and the route log records it.
+ */
+export function verifyAnswer(plan, text) {
+  const cards = cardsIn(text);
+  const required = plan?.presentation?.required ? plan.presentation.cards : [];
+  // A native flow card and a Mermaid block are both a diagram.
+  const alternatives = { mermaid: ["mermaid", "flow"] };
+  const missing = required.filter(
+    (card) => !(alternatives[card] || [card]).some((name) => cards.has(name)),
+  );
+  return {
+    ok: missing.length === 0,
+    cards: [...cards],
+    missing,
+  };
+}
+
+/** Contract guard: every plan must say what the answer contains. */
+export function assertPlanShape(plan) {
+  const problems = [];
+  if (!plan || typeof plan !== "object") problems.push("plan is not an object");
+  if (!plan?.presentation?.kind) problems.push("no presentation kind");
+  if (!Array.isArray(plan?.steps)) problems.push("no steps array");
+  if (!plan?.tools || !Array.isArray(plan.tools.allow) || !Array.isArray(plan.tools.deny)) {
+    problems.push("no tools allow/deny");
+  }
+  if (!plan?.prose || typeof plan.prose.maxWords !== "number") problems.push("no prose budget");
+  if (!plan?.evidence || typeof plan.evidence.mode !== "string") problems.push("no evidence policy");
+  return problems;
+}

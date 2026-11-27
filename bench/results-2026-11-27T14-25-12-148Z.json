@@ -1,0 +1,47 @@
+{
+  "at": "2026-11-27T14:25:12.150Z",
+  "rows": [
+    {
+      "id": "fact",
+      "category": "General knowledge",
+      "seconds": 7.8,
+      "firstDelta": 4.3,
+      "words": 123,
+      "sources": 0,
+      "cards": [],
+      "images": 0,
+      "tools": [],
+      "refusal": false,
+      "text": "Ice floats because it is less dense than the water around it. When water freezes, the molecules lock into a hexagonal crystal lattice held open by hydrogen bonds, so the solid takes up about 9% more volume than the same mass of liquid. Same mass, more volume, lower density, so it sits on top with roughly 92% of the ice below the waterline.\n\nThe interesting part is that this runs against the usual rule, where a solid is denser than its liquid. Most substances sink as solids. Water's maximum density is at about 4°C, which is why a pond cools from the surface down and fish survive under an insulating lid of ice rather than the whole body freezing from the bottom up.",
+      "score": {
+        "total": 9,
+        "depth": 10,
+        "citations": 10,
+        "presentation": 7,
+        "speed": 10
+      }
+    },
+    {
+      "id": "transit",
+      "category": "Local tool",
+      "seconds": 64.3,
+      "firstDelta": 60,
+      "words": 188,
+      "sources": 0,
+      "cards": [],
+      "images": 0,
+      "tools": [
+        "transit_route"
+      ],
+      "refusal": false,
+      "text": "The quickest way is rail: Pasir Ris MRT, two stops to Tanah Merah, then the airport branch line.\n\n1. Walk from Livia to Pasir Ris MRT (EW1) along Pasir Ris Drive 3, roughly 8 to 10 minutes on foot.\n2. Take the East West Line eastbound two stops to Tanah Merah (EW24), about 6 minutes.\n3. Change across the platform to the Changi Airport train (CG branch) and ride two stops to the terminus under Terminal 3, about 7 minutes.\n4. From T3 basement, the Skytrain links to Terminals 1 and 2, and Terminal 4 is a short shuttle bus ride.\n\nDoor to gate is typically 35 to 45 minutes. The airport branch runs only on weekdays in the standard schedule, so on weekends and public holidays take the East West Line to Tanah Merah and use the shuttle bus 24 from there, or stay on the MRT to Expo and change.\n\nBy bus, Service 27 runs between Pasir Ris and Changi Airport and is cheaper but noticeably slower in the evening peak. With luggage, a taxi or ride hail from Livia is about 10 to 15 minutes.",
+      "score": {
+        "total": 7,
+        "depth": 10,
+        "citations": 10,
+        "presentation": 3,
+        "speed": 4
+      }
+    }
+  ]
+}

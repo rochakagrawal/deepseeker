@@ -1,0 +1,130 @@
+{
+  "version": 1,
+  "note": "Twelve questions that represent the ways this app is used. Run them in order; each is scored on latency, depth, citations and presentation. Accuracy needs a reader, so the harness reports the answer text for that.",
+  "questions": [
+    {
+      "id": "fact",
+      "category": "General knowledge",
+      "prompt": "Why does ice float on water?",
+      "expect": {
+        "maxSeconds": 20,
+        "minWords": 60,
+        "sources": false
+      }
+    },
+    {
+      "id": "calc",
+      "category": "Calculation",
+      "prompt": "If I invest S$10,000 at 4% compounded annually, what is it worth after 7 years? Show the working.",
+      "expect": {
+        "maxSeconds": 25,
+        "minWords": 40,
+        "sources": false
+      }
+    },
+    {
+      "id": "current",
+      "category": "Current information",
+      "prompt": "What did the Fed decide at its most recent meeting?",
+      "expect": {
+        "maxSeconds": 35,
+        "minWords": 80,
+        "sources": true
+      }
+    },
+    {
+      "id": "compare",
+      "category": "Comparison",
+      "prompt": "Compare Snowflake and Databricks for a bank's risk data platform. Which would you choose and why?",
+      "expect": {
+        "maxSeconds": 45,
+        "minWords": 180,
+        "sources": true
+      }
+    },
+    {
+      "id": "howto",
+      "category": "How-to",
+      "prompt": "How do I set up a Singapore company's accounting so GST filing is painless?",
+      "expect": {
+        "maxSeconds": 40,
+        "minWords": 150,
+        "sources": true
+      }
+    },
+    {
+      "id": "transit",
+      "category": "Local tool",
+      "prompt": "How do I get from Livia, Pasir Ris to Changi Airport by public transport?",
+      "expect": {
+        "maxSeconds": 25,
+        "minWords": 20,
+        "sources": false,
+        "card": "transit"
+      }
+    },
+    {
+      "id": "place",
+      "category": "Visual answer",
+      "prompt": "Show me what Marina Bay Sands looks like at night.",
+      "expect": {
+        "maxSeconds": 30,
+        "minWords": 40,
+        "sources": false,
+        "images": true
+      }
+    },
+    {
+      "id": "recall",
+      "category": "Memory",
+      "prompt": "What did we decide about the vendor shortlist last week?",
+      "expect": {
+        "maxSeconds": 25,
+        "minWords": 40,
+        "sources": false
+      },
+      "seed": "For the record: we decided to shortlist Vendor A and Vendor B for the risk data platform, and to drop Vendor C."
+    },
+    {
+      "id": "memory",
+      "category": "Memory",
+      "prompt": "Remind me what I told you about my preference for answer length.",
+      "expect": {
+        "maxSeconds": 25,
+        "minWords": 25,
+        "sources": false
+      },
+      "seed": "Please remember that I prefer answers under 200 words."
+    },
+    {
+      "id": "reputation",
+      "category": "Verification",
+      "prompt": "Is the email from 'DBS Security <security@dbs-alerts.co>' legitimate?",
+      "expect": {
+        "maxSeconds": 40,
+        "minWords": 60,
+        "sources": true
+      }
+    },
+    {
+      "id": "explain",
+      "category": "Explanation",
+      "prompt": "Explain how HTTPS works, from certificate to encrypted request.",
+      "expect": {
+        "maxSeconds": 30,
+        "minWords": 200,
+        "sources": false
+      }
+    },
+    {
+      "id": "brief",
+      "category": "Long brief",
+      "prompt": "Write a decision brief on whether a mid-sized Singapore bank should build or buy its climate risk analytics, covering the options, the costs, the regulatory timeline and a recommendation.",
+      "expect": {
+        "maxSeconds": 360,
+        "minWords": 1200,
+        "sources": true
+      }
+    }
+  ]
+}

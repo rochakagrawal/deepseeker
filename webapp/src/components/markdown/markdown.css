@@ -1,0 +1,1424 @@
+.ds-markdown {
+  font: var(--dsw-font-markdown-base);
+  /* 正文随设置里的字号档位缩放（旧版 readScale 的移植） */
+  font-size: calc(16px * var(--read-scale, 1));
+  line-height: calc(28px * var(--read-scale, 1));
+  color: var(--dsw-alias-label-primary);
+}
+
+.ds-markdown strong {
+  font-weight: 600;
+}
+
+.ds-markdown img {
+  max-width: 100%;
+}
+
+.ds-markdown {
+  h1 {
+    font: var(--dsw-font-markdown-h1);
+  }
+  h2 {
+    font: var(--dsw-font-markdown-h2);
+  }
+  h3 {
+    font: var(--dsw-font-markdown-h3);
+  }
+  h4 {
+    font: var(--dsw-font-markdown-h4);
+  }
+  h5,
+  h6 {
+    font: var(--dsw-font-markdown-base-strong);
+  }
+}
+.ds-markdown {
+  h1 strong,
+  h2 strong,
+  h3 strong,
+  h4 strong,
+  h5 strong,
+  h6 strong {
+    font-weight: inherit;
+  }
+}
+.ds-markdown {
+  h1,
+  h2,
+  h3 {
+    margin: 32px 0 16px 0;
+  }
+}
+.ds-markdown {
+  h4,
+  h5,
+  h6,
+  .ds-markdown-paragraph {
+    margin: 16px 0;
+  }
+}
+
+.ds-markdown {
+  h4 + ul,
+  h5 + ul,
+  h6 + ul,
+  h4 + ol,
+  h5 + ol,
+  h6 + ol {
+    margin-top: 8px;
+  }
+  h4:has(+ ul),
+  h5:has(+ ul),
+  h6:has(+ ul),
+  h4:has(+ ol),
+  h5:has(+ ol),
+  h6:has(+ ol) {
+    margin-bottom: 8px;
+  }
+}
+
+.ds-markdown a:not(.ds-a) {
+  color: var(--dsw-alias-brand-text);
+  transition: box-shadow var(--ds-transition-duration) var(--ds-ease-in-out);
+  position: relative;
+  text-decoration: none;
+  border-left: 3px solid rgba(255 255 255 / 0);
+  border-right: 3px solid rgba(255 255 255 / 0);
+  border-top: 2px solid rgba(255 255 255 / 0);
+  border-bottom: 2px solid rgba(255 255 255 / 0);
+  margin-left: -3px;
+  margin-right: -3px;
+  &:hover,
+  :focus {
+    outline: none;
+    text-decoration: underline var(--dsw-alias-brand-text);
+  }
+}
+
+.ds-markdown a:not(.ds-a):focus-visible {
+  box-shadow: 0 0 0 2px var(--dsw-alias-brand-text);
+}
+
+.ds-markdown li > ul,
+.ds-markdown li > ol {
+  margin-top: 4px;
+}
+
+.ds-markdown ul,
+.ds-markdown ol {
+  margin: 16px 0;
+  padding-left: 18px;
+}
+.ds-markdown li:not(:first-child) {
+  margin-top: 6px;
+}
+.ds-markdown li::marker {
+  line-height: 28px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.ds-markdown ul > .ds-markdown-task-list-item {
+  list-style: none;
+}
+.ds-markdown ul > .ds-markdown-task-list-item > .ds-markdown-task-checkbox {
+  margin-left: -18px;
+}
+.ds-markdown .ds-markdown-task-list-item > .ds-markdown-task-checkbox {
+  color: var(--dsw-alias-label-secondary);
+}
+.ds-markdown .ds-markdown-task-list-item > .ds-markdown-task-checkbox + .ds-markdown-paragraph {
+  display: inline;
+}
+
+.ds-markdown ul ol,
+.ds-markdown ol ol {
+  list-style-position: inside;
+  padding-left: 0;
+  li p {
+    display: inline;
+  }
+}
+
+.ds-markdown hr {
+  display: block;
+  border: none;
+  height: 1px;
+  margin: 32px 0;
+  background: var(--dsw-alias-border-l2);
+}
+
+.ds-markdown blockquote {
+  border-left: 2px solid var(--dsw-alias-label-caption);
+  margin: 16px 0 0;
+  padding-left: 14px;
+}
+
+.ds-markdown table {
+  border-collapse: collapse;
+  width: max-content;
+  max-width: max-content;
+}
+.ds-markdown th {
+  text-align: start;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--dsw-alias-border-l3);
+  border-top: none;
+  font: var(--dsw-font-markdown-table-head);
+  max-width: 320px;
+  max-width: min(30vw, 320px);
+  min-width: 100px;
+}
+.ds-markdown th:first-child {
+  padding-left: 0;
+}
+.ds-markdown td {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--dsw-alias-border-l2);
+  font: var(--dsw-font-markdown-table);
+  max-width: 320px;
+  max-width: min(30vw, 320px);
+  min-width: 100px;
+}
+.ds-markdown td:first-child {
+  padding-left: 0;
+}
+.ds-markdown td:last-child {
+  padding-right: 0;
+}
+
+.ds-markdown pre {
+  margin: 16px 0;
+  font-family: var(--ds-font-family-code);
+  overflow: auto;
+}
+
+.ds-markdown code {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  font: var(--dsw-font-markdown-code);
+  font-family: var(--ds-font-family-code);
+  font-size: 0.875em !important;
+  background-color: var(--dsw-alias-markdown-inline-code);
+  border-radius: 6px;
+  padding: 0 5px;
+}
+.ds-markdown {
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    code {
+      font: inherit;
+      font-family: var(--ds-font-family-code);
+    }
+  }
+}
+
+.ds-markdown {
+  table code {
+    font-size: 13px;
+  }
+}
+
+.ds-markdown-math.katex-display {
+  display: block;
+  text-align: center;
+  overflow-x: auto;
+  overflow-y: hidden;
+  max-width: 100%;
+  padding: 4px;
+}
+
+.ds-markdown > * .ds-markdown-math {
+  margin: 16px 0;
+}
+
+.ds-markdown > * .ds-markdown-math:first-child {
+  margin-top: 0;
+}
+
+.ds-markdown > * .ds-markdown-math:last-child {
+  margin-bottom: 0;
+}
+
+.ds-markdown li > .ds-markdown-paragraph {
+  margin: 8px 0;
+}
+
+.ds-markdown li > *:first-child {
+  margin-top: 0;
+}
+
+.ds-markdown li > *:last-child:not(.md-code-block) {
+  margin-bottom: 0;
+}
+
+.ds-markdown .ds-markdown-paragraph:first-child {
+  margin-top: 0 !important;
+}
+
+.ds-markdown .ds-markdown-paragraph:last-child {
+  margin-bottom: 0 !important;
+}
+
+.ds-markdown > *:first-child {
+  margin-top: 0 !important;
+}
+
+.ds-markdown > *:last-child {
+  margin-bottom: 0 !important;
+}
+
+.ds-markdown-html {
+  font-family: var(--ds-font-family-code);
+}
+
+.ds-markdown-cite {
+  position: relative;
+  top: -5px;
+  height: 14px;
+  padding: 0 4px;
+  min-width: 14px;
+  font-variant: tabular-nums;
+  border-radius: 6px 6px 6px 0;
+  box-shadow: inset 0 0 0 0.5px var(--dsw-alias-border-l1);
+  box-sizing: border-box;
+  user-select: none;
+  white-space: nowrap;
+
+  background: var(--dsw-alias-markdown-placeholder);
+  font: 500 9px/14px var(--ds-font-family-code);
+  color: var(--dsw-alias-label-tertiary);
+
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  flex-shrink: 0;
+
+  margin: 0 2px;
+  cursor: pointer;
+  + .ds-markdown-cite {
+    margin-left: 0;
+  }
+}
+
+.ds-markdown-cite:hover {
+  background: var(--dsw-alias-markdown-citation);
+}
+
+.ds-markdown .md-code-block {
+  margin: 16px 0;
+}
+
+.md-code-block {
+  --dsl-code-block-banner-background-color: var(--dsw-alias-markdown-code-block-banner);
+  --dsl-code-block-border-radius: 12px;
+  --dsl-code-block-banner-font: var(--dsw-font-xs-13);
+  --dsl-code-block-content-font: var(--dsw-font-markdown-code-block);
+
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-markdown-code-block);
+  border-radius: var(--dsl-code-block-border-radius);
+}
+
+.md-code-block:not(:last-child) {
+  margin-bottom: 11px;
+}
+
+.md-code-block-banner {
+  background: var(--dsl-code-block-banner-background-color);
+  display: flex;
+  justify-content: space-between;
+  font: var(--dsl-code-block-banner-font);
+  border-top-left-radius: var(--dsl-code-block-border-radius);
+  border-top-right-radius: var(--dsl-code-block-border-radius);
+}
+
+.md-code-block > pre {
+  font: var(--dsl-code-block-content-font);
+  padding: 16px;
+  margin: 0 !important;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.markdown-table-wrapper {
+  overflow-x: auto;
+}
+
+.md-code-block-switch {
+  display: flex;
+  gap: 4px;
+
+  [aria-pressed='true'] {
+    background: var(--dsw-alias-markdown-code-block);
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.md-mermaid-diagram {
+  padding: 16px;
+  overflow: auto;
+  text-align: center;
+
+  > svg {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    margin: 0 auto;
+  }
+}
+
+.md-mermaid-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 160px;
+  padding: 16px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 14px;
+}
+
+/* 旧版一致的生成图片内联展示：限宽圆角，点击新标签页看原图 */
+.ds-md-image {
+  display: block;
+  max-width: 420px;
+  margin: 8px 0;
+}
+
+.ds-md-image img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+}
+
+/* 高亮标记：与 V1 相同的实心亮色 + 深色文字，深浅主题下都清楚可读 */
+mark.ds-hl {
+  color: #17181c;
+  padding: 0 1px;
+  border-radius: 4px;
+  background: transparent;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+mark.ds-hl[data-color='yellow'] {
+  background: #ffd93d;
+}
+mark.ds-hl[data-color='green'] {
+  background: #7ee787;
+}
+mark.ds-hl[data-color='blue'] {
+  background: #8ecbff;
+}
+
+/* 有笔记的高亮：虚线下划线，提示这里被批注过（点击可编辑） */
+mark.ds-hl[data-note='1'] {
+  text-decoration-line: underline;
+  text-decoration-style: dotted;
+  text-decoration-thickness: 1.5px;
+  text-decoration-color: rgb(23 24 28 / 55%);
+  text-underline-offset: 2px;
+}
+
+/* 地图块（引擎的 ```map）：只读 OpenStreetMap 视图，不抢正文宽度 */
+.ds-map {
+  margin: 10px 0;
+}
+
+.ds-map-frame {
+  display: block;
+  width: 100%;
+  height: 220px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--dsw-specific-input-major, transparent);
+}
+
+.ds-map-caption {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 6px;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-markdown-base-strong);
+}
+
+.ds-map-caption a {
+  color: var(--dsw-alias-brand-text);
+  text-decoration: underline var(--dsw-alias-brand-text);
+  white-space: nowrap;
+}
+
+/* 回答末尾的时间页脚：同一套字体、缩小一号、次要色，读起来是「关于这次回答的
+   读数」而不是正文的最后一段。等宽字看起来像代码，和主题不搭，去掉。
+   数字用等宽数字，时间读数仍然对得齐。 */
+.ds-markdown .ds-answer-footer {
+  margin: 18px 0 0;
+  font-size: calc(13px * var(--read-scale, 1));
+  line-height: calc(20px * var(--read-scale, 1));
+  letter-spacing: 0.005em;
+  color: var(--dsw-alias-label-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.ds-markdown .ds-answer-footer em {
+  font-style: normal;
+}
+
+/* 卡片：引擎写 ```place / ```hours 块，客户端画。和 ```map 同一套机制。 */
+.ds-place {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  align-items: stretch;
+  padding: 14px;
+  margin: 12px 0;
+  border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.18));
+  border-radius: 16px;
+  background: var(--dsw-specific-input-major, transparent);
+}
+
+.ds-place-image {
+  flex: 0 0 auto;
+  width: 100%;
+  height: auto;
+  max-height: 420px;
+  aspect-ratio: 16 / 9;
+  border-radius: 14px;
+  object-fit: cover;
+  background: var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.12));
+}
+
+.ds-place-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ds-place-name {
+  margin: 0;
+  font: var(--dsw-font-markdown-base-strong, 600 17px/1.3 system-ui, sans-serif);
+  color: var(--dsw-alias-label-primary);
+}
+
+.ds-place-tag,
+.ds-hours-badge {
+  align-self: flex-start;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 0.82em;
+  font-weight: 600;
+  color: #2f9e6b;
+  background: rgba(47, 158, 107, 0.14);
+}
+
+.ds-place-stat {
+  margin: 2px 0 0;
+  font-size: 1.9em;
+  font-weight: 650;
+  line-height: 1.1;
+  color: var(--dsw-alias-label-primary);
+}
+
+.ds-place-facts {
+  margin: 2px 0 0;
+  padding-left: 18px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.ds-place-note {
+  margin: 2px 0 0;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.ds-hours {
+  padding: 16px 18px;
+  margin: 12px 0;
+  border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.18));
+  border-radius: 18px;
+  background: var(--dsw-specific-input-major, transparent);
+}
+
+.ds-hours-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ds-hours-title {
+  font-weight: 600;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.ds-hours-range {
+  margin: 6px 0 0;
+  font-size: 2.4em;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  color: #2f9e6b;
+}
+
+.ds-hours-note {
+  margin: 4px 0 0;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.ds-hours-rows {
+  margin: 14px 0 0;
+  border-top: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.18));
+}
+
+.ds-hours-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.18));
+}
+
+.ds-hours-row:last-child {
+  border-bottom: 0;
+}
+
+.ds-hours-row dt {
+  color: var(--dsw-alias-label-primary);
+}
+
+.ds-hours-row dd {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.ds-card-fallback {
+  margin: 12px 0;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--dsw-alias-markdown-code-block, rgba(127, 127, 127, 0.1));
+  white-space: pre-wrap;
+  word-break: break-word;
+  font: var(--dsw-font-markdown-code, 0.9em/1.5 ui-monospace, monospace);
+}
+
+/* 流程卡（引擎的 ```flow）：竖排步骤、图标、箭头，比 mermaid 更像“讲解”。 */
+.ds-flow {
+  margin: 14px 0;
+}
+
+.ds-flow-heading {
+  margin: 0 0 10px;
+  font: var(--dsw-font-markdown-h2);
+  color: var(--dsw-alias-label-primary);
+}
+
+.ds-flow-step {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 14px 16px;
+  border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.2));
+  border-radius: 14px;
+  background: var(--dsw-specific-input-major, transparent);
+}
+
+.ds-flow-step.ds-flow-blue {
+  border-color: rgba(88, 148, 255, 0.45);
+  background: rgba(88, 148, 255, 0.08);
+}
+
+.ds-flow-step.ds-flow-green {
+  border-color: rgba(47, 158, 107, 0.5);
+  background: rgba(47, 158, 107, 0.08);
+}
+
+.ds-flow-step.ds-flow-amber {
+  border-color: rgba(217, 160, 55, 0.5);
+  background: rgba(217, 160, 55, 0.08);
+}
+
+.ds-flow-icon {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  margin-top: 1px;
+  color: var(--dsw-alias-brand-text, #2f9e6b);
+}
+
+.ds-flow-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  margin: 8px 9px 0;
+  border-radius: 50%;
+  background: currentColor;
+  color: var(--dsw-alias-brand-text, #2f9e6b);
+}
+
+.ds-flow-text {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.ds-flow-title {
+  margin: 0;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+
+.ds-flow-pill {
+  display: inline-block;
+  margin: 0;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: rgba(88, 148, 255, 0.18);
+  color: #7fb0ff;
+  font-weight: 600;
+}
+
+.ds-flow-detail {
+  margin: 4px 0 0;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.ds-flow-children {
+  /* A nested step belongs on its own row. Sharing the flex line with the
+     parent's text made both columns ~90px wide on a phone. */
+  flex: 1 0 100%;
+  width: 100%;
+  margin-top: 12px;
+  padding-left: 12px;
+  border-left: 2px solid rgba(47, 158, 107, 0.4);
+}
+
+.ds-flow-arrow {
+  display: block;
+  margin: 4px 0;
+  color: var(--dsw-alias-label-tertiary);
+  text-align: center;
+  line-height: 1;
+}
+
+.ds-flow-note {
+  margin: 8px 0 0;
+  color: var(--dsw-alias-label-secondary);
+  font-style: italic;
+}
+
+/* 对比卡：两列，照片 + 名称 + 要点 */
+.ds-compare { margin: 14px 0; }
+.ds-compare-title { margin: 0 0 10px; font: var(--dsw-font-markdown-h3); }
+.ds-compare-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.ds-compare-side {
+  padding: 14px;
+  border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.2));
+  border-radius: 16px;
+  background: var(--dsw-specific-input-major, transparent);
+}
+.ds-compare-image { width: 100%; height: 150px; object-fit: cover; border-radius: 12px; }
+.ds-compare-name { margin: 10px 0 0; font-weight: 650; }
+.ds-compare-tag {
+  display: inline-block; margin-top: 6px; padding: 2px 10px; border-radius: 999px;
+  font-size: 0.8em; font-weight: 600; color: #2f9e6b; background: rgba(47, 158, 107, 0.14);
+}
+.ds-compare-facts { margin: 8px 0 0; padding-left: 18px; }
+.ds-compare-note { margin: 8px 0 0; color: var(--dsw-alias-label-secondary); }
+@media (max-width: 560px) { .ds-compare-grid { grid-template-columns: 1fr; } }
+
+/* 图表：柱子或折线 */
+.ds-chart { margin: 14px 0; padding: 14px 16px; border: 1px solid var(--dsw-alias-border-l2, rgba(127,127,127,.2)); border-radius: 16px; background: var(--dsw-specific-input-major, transparent); }
+.ds-chart-title { font-weight: 600; color: var(--dsw-alias-label-secondary); margin-bottom: 10px; }
+.ds-chart-bars { display: flex; align-items: flex-end; gap: 10px; height: 160px; }
+.ds-chart-bar { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; height: 100%; }
+.ds-chart-value { font-size: 0.82em; color: var(--dsw-alias-label-secondary); }
+.ds-chart-fill { width: 100%; border-radius: 6px 6px 0 0; background: rgba(47, 158, 107, 0.55); min-height: 4px; }
+.ds-chart-label { font-size: 0.78em; color: var(--dsw-alias-label-tertiary); text-align: center; overflow-wrap: anywhere; }
+.ds-chart-line { width: 100%; height: 120px; color: #2f9e6b; }
+.ds-chart-ticks { display: flex; justify-content: space-between; font-size: 0.78em; color: var(--dsw-alias-label-tertiary); margin-top: 4px; }
+
+/* 时间线 */
+.ds-timeline { margin: 14px 0; }
+.ds-timeline-title { margin: 0 0 10px; font: var(--dsw-font-markdown-h3); }
+.ds-timeline-list { list-style: none; margin: 0; padding: 0 0 0 18px; border-left: 2px solid var(--dsw-alias-border-l2, rgba(127,127,127,.25)); }
+.ds-timeline-list li { position: relative; padding: 0 0 16px 14px; }
+.ds-timeline-list li::before { content: ""; position: absolute; left: -6px; top: 5px; width: 10px; height: 10px; border-radius: 50%; background: #2f9e6b; }
+.ds-timeline-date { font-size: 0.8em; font-weight: 600; color: var(--dsw-alias-label-secondary); }
+.ds-timeline-event { margin: 2px 0 0; font-weight: 600; }
+.ds-timeline-detail { margin: 2px 0 0; color: var(--dsw-alias-label-secondary); }
+
+/* 图集 */
+.ds-gallery { margin: 14px 0; }
+.ds-gallery-title { margin: 0 0 10px; font: var(--dsw-font-markdown-h3); }
+.ds-gallery-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+.ds-gallery-grid figure { margin: 0; }
+.ds-gallery-grid img { width: 100%; height: 120px; object-fit: cover; border-radius: 10px; }
+.ds-gallery-grid figcaption { font-size: 0.8em; color: var(--dsw-alias-label-secondary); margin-top: 4px; }
+
+/* 指标块 */
+.ds-stats { margin: 14px 0; }
+.ds-stats-title { margin: 0 0 10px; font: var(--dsw-font-markdown-h3); }
+.ds-stats-grid { display: flex; flex-wrap: wrap; gap: 10px; }
+.ds-stat { flex: 1 1 120px; padding: 12px 14px; border: 1px solid var(--dsw-alias-border-l2, rgba(127,127,127,.2)); border-radius: 14px; background: var(--dsw-specific-input-major, transparent); display: flex; flex-direction: column; gap: 2px; }
+.ds-stat-value { font-size: 1.7em; font-weight: 650; line-height: 1.1; }
+.ds-stat-label { color: var(--dsw-alias-label-secondary); font-size: 0.86em; }
+.ds-stat-delta { font-size: 0.8em; color: #2f9e6b; }
+
+/* 提示框 */
+.ds-callout { display: flex; gap: 10px; margin: 14px 0; padding: 12px 14px; border-radius: 14px; border: 1px solid rgba(127,127,127,.25); background: rgba(127,127,127,.08); }
+.ds-callout-warning { border-color: rgba(217, 122, 55, .45); background: rgba(217, 122, 55, .1); }
+.ds-callout-tip { border-color: rgba(47, 158, 107, .45); background: rgba(47, 158, 107, .1); }
+.ds-callout-icon { flex: 0 0 auto; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 0.8em; font-weight: 700; background: rgba(127,127,127,.2); }
+.ds-callout-title { margin: 0; font-weight: 650; }
+.ds-callout-text { margin: 2px 0 0; color: var(--dsw-alias-label-secondary); }
+
+/* 规格表 */
+.ds-spec { margin: 14px 0; padding: 4px 16px; border: 1px solid var(--dsw-alias-border-l2, rgba(127,127,127,.2)); border-radius: 16px; background: var(--dsw-specific-input-major, transparent); }
+.ds-spec-title { margin: 12px 0 4px; font: var(--dsw-font-markdown-h3); }
+.ds-spec-rows { margin: 0; }
+/* A spec row is a two-column grid, not a flex line: with a long value the
+   flex line squeezed the label to a few characters and, under the global
+   break-anywhere rule, printed it letter by letter. */
+.ds-spec {
+  container-type: inline-size;
+}
+.ds-spec-row {
+  display: grid;
+  grid-template-columns: minmax(110px, 32%) minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--dsw-alias-border-l2, rgba(127,127,127,.15));
+}
+.ds-spec-row:last-child { border-bottom: 0; }
+.ds-spec-row dt {
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: none;
+}
+.ds-spec-row dd {
+  margin: 0;
+  min-width: 0;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* Reflow on the card's own width, so the narrow floating panel stacks its
+   rows even when the browser window is wide. */
+@container (max-width: 520px) {
+  .ds-spec-row {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+  .ds-spec-row dt {
+    font-weight: 600;
+  }
+}
+
+/* Table cells break long words only when a word cannot fit, never between
+   every character. The table keeps its own scroll container. */
+.ds-markdown th,
+.ds-markdown td {
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+/* 移动端：卡片和表格在窄屏上不要被挤成一条。 */
+@media (max-width: 640px) {
+  /* Tables scroll instead of squeezing: fixed 30vw columns made every cell
+     ~120px wide on a phone, which is what "fully squished" looked like. */
+  .markdown-table-wrapper {
+    margin: 10px 0;
+    -webkit-overflow-scrolling: touch;
+  }
+  .ds-markdown table {
+    width: max-content;
+    max-width: none;
+  }
+  .ds-markdown th,
+  .ds-markdown td {
+    max-width: none;
+    min-width: 150px;
+    padding: 9px 12px;
+  }
+  .ds-markdown td:last-child {
+    word-break: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .ds-place {
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+  }
+  .ds-place-image {
+    width: 100%;
+    height: 180px;
+  }
+  .ds-place-stat {
+    font-size: 1.6em;
+  }
+
+  .ds-hours {
+    padding: 13px 14px;
+  }
+  .ds-hours-range {
+    font-size: 1.85em;
+  }
+  .ds-hours-row {
+    gap: 10px;
+    padding: 9px 0;
+  }
+
+  .ds-flow-step {
+    padding: 12px;
+    gap: 10px;
+  }
+  .ds-flow-children {
+    padding-left: 8px;
+  }
+  .ds-flow-icon {
+    width: 22px;
+    height: 22px;
+  }
+
+  .ds-compare-grid {
+    grid-template-columns: 1fr;
+  }
+  .ds-compare-image {
+    height: 150px;
+  }
+
+  .ds-chart {
+    padding: 12px;
+  }
+  .ds-chart-bars {
+    gap: 6px;
+    height: 140px;
+  }
+  .ds-chart-label {
+    font-size: 0.7em;
+  }
+
+  .ds-gallery-grid {
+    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  }
+  .ds-gallery-grid img {
+    height: 100px;
+  }
+
+  .ds-stat {
+    flex: 1 1 calc(50% - 5px);
+    padding: 10px 12px;
+  }
+  .ds-stat-value {
+    font-size: 1.45em;
+  }
+
+  .ds-spec {
+    padding: 2px 12px;
+  }
+  .ds-spec-row {
+    gap: 10px;
+  }
+  .ds-spec-row dd {
+    max-width: none;
+  }
+
+  .ds-callout {
+    padding: 11px 12px;
+  }
+
+  .ds-card-fallback {
+    font-size: 0.82em;
+  }
+
+  .ds-markdown {
+    overflow-wrap: anywhere;
+  }
+}
+
+/* 航班卡片：航班号与状态在最上面，两个大时间居中，细节在下面 */
+.ds-flight {
+  margin: 16px 0;
+  padding: 18px 20px;
+  border: 1px solid var(--dsw-alias-border-l2, rgb(127 127 127 / 25%));
+  border-radius: 18px;
+  /* bg-secondary is not defined by either theme; the dark fallback made a black
+     card in light mode with near-black text, which is why the flight number
+     disappeared. layer-2 is defined in both themes. */
+  background: var(--dsw-alias-bg-layer-2, var(--dsw-specific-input-major, #f7f7f7));
+}
+
+.ds-flight-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ds-flight-code {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--dsw-alias-label-primary, currentColor);
+}
+
+.ds-flight-badge {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ds-flight-badge[data-tone='landed'] {
+  color: #34d399;
+  background: rgb(52 211 153 / 14%);
+}
+
+.ds-flight-badge[data-tone='air'] {
+  color: #60a5fa;
+  background: rgb(96 165 250 / 14%);
+}
+
+.ds-flight-badge[data-tone='ground'] {
+  color: #fbbf24;
+  background: rgb(251 191 36 / 14%);
+}
+
+.ds-flight-badge[data-tone='scheduled'] {
+  color: #9aa3ab;
+  background: rgb(154 163 171 / 14%);
+}
+
+.ds-flight-sub {
+  margin: 6px 0 2px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary, currentColor);
+}
+
+.ds-flight-date {
+  margin: 0 0 14px;
+  font-size: 13px;
+  color: var(--dsw-alias-label-tertiary, #6b7280);
+}
+
+.ds-flight-times {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  padding: 16px;
+  border: 1px solid var(--dsw-alias-border-l2, rgb(127 127 127 / 25%));
+  border-radius: 14px;
+}
+
+.ds-flight-clock {
+  font-size: 34px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  color: var(--dsw-alias-label-primary, currentColor);
+}
+
+.ds-flight-port {
+  margin-top: 4px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary, currentColor);
+}
+
+.ds-flight-terminal,
+.ds-flight-kind {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary, #6b7280);
+}
+
+.ds-flight-rows {
+  margin: 14px 0 0;
+  padding: 0;
+  border-top: 1px solid var(--dsw-alias-border-l2, rgb(127 127 127 / 25%));
+}
+
+.ds-flight-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--dsw-alias-border-l2-darkmode-thin, rgb(127 127 127 / 18%));
+}
+
+.ds-flight-row dt {
+  font-size: 13px;
+  color: var(--dsw-alias-label-tertiary, #6b7280);
+}
+
+.ds-flight-row dd {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: right;
+  color: var(--dsw-alias-label-primary, currentColor);
+}
+
+@media (max-width: 520px) {
+  .ds-flight {
+    padding: 14px;
+  }
+
+  .ds-flight-code {
+    font-size: 24px;
+  }
+
+  .ds-flight-clock {
+    font-size: 26px;
+  }
+
+  .ds-flight-times {
+    gap: 10px;
+    padding: 12px;
+  }
+}
+
+/* 路线卡片：起点终点、每一程的线路徽标与时间；新加坡地铁线沿用网络配色 */
+.ds-transit {
+  margin: 16px 0;
+  padding: 18px 20px;
+  border: 1px solid var(--dsw-alias-border-l2, rgb(127 127 127 / 25%));
+  border-radius: 18px;
+  background: var(--dsw-alias-bg-layer-2, var(--dsw-specific-input-major, #f7f7f7));
+}
+
+.ds-transit-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--dsw-alias-border-l2, rgb(127 127 127 / 25%));
+}
+
+.ds-transit-ends {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  font-size: 18px;
+  font-weight: 650;
+  color: var(--dsw-alias-label-primary, currentColor);
+}
+
+.ds-transit-end {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ds-transit-arrow {
+  color: var(--dsw-alias-label-tertiary, #6b7280);
+  font-weight: 400;
+}
+
+.ds-transit-meta {
+  margin: 0;
+  font-size: 13px;
+  color: var(--dsw-alias-label-tertiary, #6b7280);
+}
+
+.ds-transit-options {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ds-transit-option {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--dsw-alias-border-l2-darkmode-thin, rgb(127 127 127 / 18%));
+}
+
+.ds-transit-option:last-child {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.ds-transit-option-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.ds-transit-duration {
+  font-size: 20px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-label-primary, currentColor);
+}
+
+.ds-transit-chip {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgb(52 211 153 / 14%);
+  color: #10b981;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.ds-transit-fare {
+  margin-left: auto;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-3, rgb(127 127 127 / 12%));
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-label-primary, currentColor);
+}
+
+.ds-transit-legs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+
+.ds-transit-leg {
+  display: grid;
+  /* The badge sizes to its own content. A fixed 44px column overflowed into
+     the text when the badge was "WALK" at 11px with padding, which is the
+     overlap seen on a phone. */
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.ds-transit-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 8px;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.ds-transit-badge[data-walk='true'] {
+  background: transparent !important;
+  border: 1px dashed var(--dsw-alias-border-l2, rgb(127 127 127 / 45%));
+  color: var(--dsw-alias-label-tertiary, #6b7280);
+  font-weight: 600;
+}
+
+.ds-transit-leg-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ds-transit-leg-title,
+.ds-transit-leg-route {
+  overflow-wrap: anywhere;
+}
+
+.ds-transit-leg-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary, currentColor);
+}
+
+.ds-transit-leg-route {
+  font-size: 12.5px;
+  color: var(--dsw-alias-label-tertiary, #6b7280);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ds-transit-leg-time {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-label-secondary, #4b5563);
+  white-space: nowrap;
+}
+
+.ds-transit-note {
+  margin: 12px 0 0;
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary, #6b7280);
+}
+
+@media (max-width: 520px) {
+  .ds-transit {
+    padding: 14px;
+  }
+
+  .ds-transit-ends {
+    font-size: 16px;
+  }
+
+  .ds-transit-leg {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+
+  /* On a phone the stop names are the useful part; two lines of them beat one
+     line ending in "Tanah...". */
+  .ds-transit-leg-route {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    white-space: normal;
+    overflow: hidden;
+  }
+
+  .ds-transit-badge {
+    min-width: 40px;
+    height: 24px;
+  }
+}
+
+/* 图表导出：PNG / PDF 在设备本地生成，手机上走系统分享 */
+.md-mermaid-wrap {
+  position: relative;
+}
+
+.md-mermaid-tools,
+.md-diagram-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 6px 2px 0;
+}
+
+.md-mermaid-tools button,
+.md-diagram-tools button {
+  padding: 3px 10px;
+  border: 1px solid var(--dsw-alias-border-l2, rgb(127 127 127 / 25%));
+  border-radius: 999px;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-secondary, #4b5563);
+  cursor: pointer;
+}
+
+.md-mermaid-tools button:hover:not(:disabled),
+.md-diagram-tools button:hover:not(:disabled) {
+  background: var(--dsw-alias-bg-layer-2, rgb(127 127 127 / 8%));
+}
+
+.md-mermaid-tools button:disabled,
+.md-diagram-tools button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.md-mermaid-export-error,
+.md-diagram-export-error {
+  font-size: 12px;
+  color: #ef4444;
+}
+
+@media (max-width: 520px) {
+  .md-mermaid-tools button,
+  .md-diagram-tools button {
+    padding: 5px 12px;
+    font-size: 13px;
+  }
+}
+
+/* ECharts canvas: real axes and single-line labels. The old DOM bars put the
+   value above a flex column and wrapped "million" onto two rows on iOS. */
+.ds-chart-canvas {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  height: 230px;
+}
+
+.ds-chart-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary, #777);
+  pointer-events: none;
+}
+
+.ds-chart-canvas[data-chart-failed='true'] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ds-chart-caption {
+  margin: 10px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--dsw-alias-border-l2, rgb(127 127 127 / 20%));
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-label-secondary, #4b5563);
+  white-space: nowrap;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 520px) {
+  .ds-chart-canvas {
+    height: 200px;
+  }
+
+  .ds-chart {
+    padding: 12px;
+  }
+
+  .ds-chart-caption {
+    font-size: 12px;
+    white-space: normal;
+  }
+}
+
+/* 信息图：SVG 卡片，本地导出 PNG / PDF */
+.ds-infographic {
+  margin: 16px 0 8px;
+}
+
+.ds-infographic > div {
+  border-radius: 18px;
+  overflow: hidden;
+  border: 1px solid var(--dsw-alias-border-l2, rgb(127 127 127 / 20%));
+}
+
+.ds-infographic svg {
+  width: 100%;
+  height: auto;
+}
+
+@media (max-width: 520px) {
+  .ds-place-image {
+    aspect-ratio: 4 / 3;
+    max-height: 260px;
+  }
+}
