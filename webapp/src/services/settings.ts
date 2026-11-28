@@ -59,8 +59,6 @@ export const WRITER_MODELS: Array<{ id: string; label: string; note: string }> =
   { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5', note: '$0.10 / $0.50 · vision' },
   { id: 'glm-5.3-flash', label: 'GLM 5.3 Flash', note: '$0.15 / $0.50 · vision' },
   { id: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro', note: '$0.66 / $1.98 · text only' },
-  { id: 'qwen3.8-max', label: 'Qwen 3.8 Max', note: '$2.00 / $6.00 · vision' },
-  { id: 'gemini-4-argon', label: 'Gemini 4 Argon', note: '$2.00 / $10.00 · vision' },
 ]
 export const isDeepThink = (mode: ReasoningMode) => mode === 'high' || mode === 'max'
 

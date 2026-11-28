@@ -22,8 +22,6 @@ export const WRITER_MODEL_IDS = [
   "claude-haiku-5-5",
   "glm-5.3-flash",
   "deepseek-v4-pro",
-  "qwen3.8-max",
-  "gemini-4-argon",
 ];
 
 /** Display names for the writer models, so the footer does not show an id. */
@@ -32,6 +30,4 @@ export const MODEL_LABELS = {
   "gpt-5.6-luna": "GPT-5.6 Luna",
   "claude-haiku-5-5": "Claude Haiku 5.5",
   "glm-5.3-flash": "GLM 5.3 Flash",
-  "qwen3.8-max": "Qwen 3.8 Max",
-  "gemini-4-argon": "Gemini 4 Argon",
 };
