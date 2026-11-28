@@ -582,8 +582,8 @@ test("⌥S toggles the conversation list and ⌘, opens settings (18 Nov)", () =
   assert.match(finder, /pointerMoved\.current = false/);
   assert.match(finder, /if \(pointerMoved\.current\) \{\s*\n\s*setSelected\(index\)/);
   // Drawer navigation owns the arrow keys; the finder never hijacks them.
-  assert.match(app, /moveMobileSiderSelection\(event\.code === 'ArrowDown' \? 1 : -1, sessions\.length\)/);
-  assert.match(app, /const target = sessions\[useMobileSider\.getState\(\)\.index\]/);
+  assert.match(app, /moveMobileSiderSelection\(event\.code === 'ArrowDown' \? 1 : -1, count\)/);
+  assert.match(app, /const targetId = order\[at\] \|\| sessions\[at\]\?\.id/);
   assert.match(readFileSync(new URL("../webapp/src/components/sider/mobileSiderState.ts", import.meta.url), "utf8"), /export const moveMobileSiderSelection/);
   assert.match(readFileSync(new URL("../webapp/src/components/search/ConversationFinder.tsx", import.meta.url), "utf8"), /event\.key === 'Enter'/);
 });

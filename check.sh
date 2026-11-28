@@ -1,6 +1,6 @@
 #!/bin/bash
 # Local CI: everything a push should pass before it reaches the Worker.
-# There is no GitHub repository for this project, so this is the gate.
+# GitHub holds the source; this is the gate that runs before a push.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -30,6 +30,12 @@ EOF
 
 echo "→ tests"
 node --test tests/*.test.js
+
+echo "→ invariants"
+# The recurring bug classes, checked as source invariants. Tests catch what the
+# code does; this catches what the code says (stale model ids, a required card
+# that cannot be drawn, an index into a list nobody renders).
+./scripts/audit.sh
 
 echo "→ lint"
 if command -v oxlint >/dev/null 2>&1; then

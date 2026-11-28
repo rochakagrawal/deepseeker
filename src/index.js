@@ -35,6 +35,7 @@ import { MEMORY_PRIVACY_NOTE, PERSONAL_DATA_NOTE } from "./lib/personalData.js";
 import { deriveFrom, derivationNote } from "./lib/derive.js";
 import { flightDateFor, flightFollowUp, flightIntent, lastFlightNumber } from "./lib/flightDate.js";
 import { chooseIntent, intentPrompt } from "./lib/intent.js";
+import { GEMINI_MODELS, GROQ_MODELS } from "./lib/models.js";
 import { decide } from "./lib/policy.js";
 import { buildPlan, verifyAnswer } from "./lib/plan.js";
 import { ACTION_TOOLS, TOOLKIT } from "./lib/capabilities.js";
@@ -2384,7 +2385,7 @@ async function logWritesToday(env) {
 async function geminiRoute(env, prompt) {
   const key = String(env?.GEMINI_API_KEY || "").trim();
   if (!key) return null;
-  for (const model of ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-3.1-flash-lite"]) {
+  for (const model of GEMINI_MODELS) {
     try {
       const response = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`,
@@ -2425,7 +2426,7 @@ async function geminiRoute(env, prompt) {
  */
 async function classifyWithModel(env, prompt) {
   const key = String(env?.GROQ_API_KEY || "").trim();
-  for (const model of key ? ["qwen/qwen3.8-27b", "openai/gpt-oss-120b", "openai/gpt-oss-20b"] : []) {
+  for (const model of key ? GROQ_MODELS : []) {
     try {
       const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
         method: "POST",
@@ -2453,7 +2454,7 @@ async function classifyWithModel(env, prompt) {
     }
   }
   const fallback = await geminiRoute(env, prompt);
-  if (fallback) return { raw: fallback, model: "gemini-3.5-flash-lite" };
+  if (fallback) return { raw: fallback, model: GEMINI_MODELS[0] };
   // Last resort, and the only paid one: the direct DeepSeek API with thinking
   // off. The Go gateway keeps thinking on and never emits content inside a
   // routing budget (measured), but this endpoint respects the switch.
@@ -2614,7 +2615,7 @@ async function allowMoreWork(env, question, toolsUsed, rounds) {
         method: "POST",
         headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
         body: JSON.stringify({
-          model: "openai/gpt-oss-20b",
+          model: GROQ_MODELS[0],
           messages: [{ role: "user", content: prompt }],
           temperature: 0,
           max_tokens: 60,
@@ -3858,7 +3859,7 @@ export default {
         method: "POST",
         headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
         body: JSON.stringify({
-          model: "openai/gpt-oss-20b",
+          model: GROQ_MODELS[0],
           messages: [
             {
               role: "user",
@@ -3975,7 +3976,7 @@ export default {
       const report = { question, groq: [], gemini: [], direct: null };
 
       const groqKey = String(env.GROQ_API_KEY || "").trim();
-      for (const model of ["qwen/qwen3.8-27b", "openai/gpt-oss-120b", "openai/gpt-oss-20b"]) {
+      for (const model of GROQ_MODELS) {
         if (!groqKey) break;
         report.groq.push(
           await probe(model, async () => {
@@ -3992,7 +3993,7 @@ export default {
       }
 
       const geminiKey = String(env.GEMINI_API_KEY || "").trim();
-      for (const model of ["gemini-3.1-flash-lite", "gemini-2.5-flash-lite", "gemini-3.5-flash-lite"]) {
+      for (const model of GEMINI_MODELS) {
         if (!geminiKey) break;
         report.gemini.push(
           await probe(model, async () => {

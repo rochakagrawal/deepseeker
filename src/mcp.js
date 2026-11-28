@@ -13,6 +13,7 @@
  */
 
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import { GROQ_MODELS } from "./lib/models.js";
 import { buildDocument } from "./documents.js";
 import { sgtToday } from "./lib/flightDate.js";
 import { callsignCandidates } from "./lib/airlines.js";
@@ -1153,7 +1154,7 @@ export async function expandQueries(env, question) {
       method: "POST",
       headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
       body: JSON.stringify({
-        model: "openai/gpt-oss-20b",
+        model: GROQ_MODELS[0],
         messages: [{ role: "user", content: prompt }],
         temperature: 0.4,
         max_tokens: 90,

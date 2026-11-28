@@ -202,16 +202,22 @@ export const App = () => {
       const siderOpen = useMobileSider.getState().open
       if (siderOpen) {
         const sessions = useChatStore.getState().sessions
+        // Same order the drawer renders: pinned first. Indexing `sessions`
+        // here opened a row below the highlight, the mobile twin of the
+        // desktop bug.
+        const order = useSiderOrder.getState().ids
+        const count = order.length > 0 ? order.length : sessions.length
         if (event.code === 'ArrowDown' || event.code === 'ArrowUp') {
           event.preventDefault()
-          moveMobileSiderSelection(event.code === 'ArrowDown' ? 1 : -1, sessions.length)
+          moveMobileSiderSelection(event.code === 'ArrowDown' ? 1 : -1, count)
           return
         }
         if (event.key === 'Enter') {
           event.preventDefault()
-          const target = sessions[useMobileSider.getState().index]
-          if (target) {
-            selectSession(target.id)
+          const at = useMobileSider.getState().index
+          const targetId = order[at] || sessions[at]?.id
+          if (targetId) {
+            selectSession(targetId)
             closeMobileSider()
           }
           return
