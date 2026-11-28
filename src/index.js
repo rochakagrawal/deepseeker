@@ -2384,7 +2384,7 @@ async function logWritesToday(env) {
 async function geminiRoute(env, prompt) {
   const key = String(env?.GEMINI_API_KEY || "").trim();
   if (!key) return null;
-  for (const model of ["gemini-3.1-flash-lite", "gemini-2.5-flash-lite", "gemini-3.5-flash-lite"]) {
+  for (const model of ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-3.1-flash-lite"]) {
     try {
       const response = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`,
@@ -2425,7 +2425,7 @@ async function geminiRoute(env, prompt) {
  */
 async function classifyWithModel(env, prompt) {
   const key = String(env?.GROQ_API_KEY || "").trim();
-  for (const model of key ? ["openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b"] : []) {
+  for (const model of key ? ["qwen/qwen3.8-27b", "openai/gpt-oss-120b", "openai/gpt-oss-20b"] : []) {
     try {
       const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
         method: "POST",
@@ -3908,6 +3908,85 @@ export default {
       }
       const rows = await env.DB.prepare("SELECT * FROM watches ORDER BY created_at DESC LIMIT 10").all();
       return json({ watches: rows.results || [], alarm });
+    }
+
+    // Why did the classifier fall back? Probe every provider with the real
+    // prompt and report status, latency and the first characters of the reply.
+    if (url.pathname === "/v1/debug/classify" && request.method === "GET") {
+      if (!who.admin) return json({ error: "owner only" }, 403);
+      const question = url.searchParams.get("q") || "What is a bond's duration?";
+      const prompt = intentPrompt(question, "");
+      const probe = async (name, call) => {
+        const started = Date.now();
+        try {
+          const result = await call();
+          return { name, ms: Date.now() - started, ...result };
+        } catch (error) {
+          return { name, ms: Date.now() - started, error: error instanceof Error ? error.message : String(error) };
+        }
+      };
+      const report = { question, groq: [], gemini: [], go: null };
+
+      const groqKey = String(env.GROQ_API_KEY || "").trim();
+      for (const model of ["qwen/qwen3.8-27b", "openai/gpt-oss-120b", "openai/gpt-oss-20b"]) {
+        if (!groqKey) break;
+        report.groq.push(
+          await probe(model, async () => {
+            const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+              method: "POST",
+              headers: { authorization: `Bearer ${groqKey}`, "content-type": "application/json" },
+              body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }], temperature: 0, max_tokens: 240 }),
+              signal: AbortSignal.timeout(8000),
+            });
+            const text = await response.text();
+            return { status: response.status, body: text.slice(0, 200) };
+          }),
+        );
+      }
+
+      const geminiKey = String(env.GEMINI_API_KEY || "").trim();
+      for (const model of ["gemini-3.1-flash-lite", "gemini-2.5-flash-lite", "gemini-3.5-flash-lite"]) {
+        if (!geminiKey) break;
+        report.gemini.push(
+          await probe(model, async () => {
+            const response = await fetch(
+              `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiKey}`,
+              {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { temperature: 0, maxOutputTokens: 240 } }),
+                signal: AbortSignal.timeout(8000),
+              },
+            );
+            const text = await response.text();
+            return { status: response.status, body: text.slice(0, 200) };
+          }),
+        );
+      }
+
+      report.go = await probe("deepseek-v4.1-flash", async () => {
+        const key = String(env.OPENCODE_API_KEY || "").trim();
+        if (!key) return { ok: false, reason: "no OPENCODE_API_KEY on the Worker" };
+        const response = await fetch("https://opencode.ai/inference/go/openai/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${key}`,
+            "content-type": "application/json",
+            "x-opencode-session": "ses_route_classifier",
+          },
+          body: JSON.stringify({
+            model: "deepseek-v4.1-flash",
+            messages: [{ role: "user", content: prompt }],
+            temperature: 0,
+            max_tokens: 240,
+          }),
+          signal: AbortSignal.timeout(8000),
+        });
+        const text = await response.text();
+        return { ok: response.ok, status: response.status, body: text.slice(0, 1600) };
+      });
+
+      return json(report);
     }
 
     // Which classifier models this deployment can actually reach. A 404 from a
