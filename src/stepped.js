@@ -2367,13 +2367,14 @@ async function writeStep(state, io, deps) {
       const single = deps.collapseRepeatedAnswer(answer.text);
       if (single !== answer.text) answer.text = single;
     }
-    // A researched answer shows where it came from, unless the model already
-    // cited its own links.
-    if (state.sources.length > 0 && !/\]\(https?:/i.test(answer.text)) {
+    // A researched answer shows where it came from. Inline [n] links are
+    // convenient, but the reader also needs the list that says what each
+    // number is; it used to be skipped whenever the body had any link.
+    if (state.sources.length > 0 && !/\nSources:\n\d+\. /.test(answer.text)) {
       // Numbered, so an inline [3] points at the same line a reader sees.
       const list = state.sources
         .slice(0, 8)
-        .map((url, index) => `${index + 1}. ${url}`)
+        .map((url, index) => `${index + 1}. [${url}](${url})`)
         .join("\n");
       const block = `\n\nSources:\n${list}`;
       answer.text = `${answer.text}${block}`;

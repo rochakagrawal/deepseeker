@@ -56,3 +56,12 @@ test("a citation that leaked into a card is removed, not printed raw", async () 
   assert.doesNotMatch(cleaned.split("```")[1], /\[\[?2\]?\]/);
   assert.match(cleaned, /72\.5% \[\[1\]\]/);
 });
+
+test("the numbered source list is kept even when the body cites inline", () => {
+  const engine = readFileSync(new URL("../src/stepped.js", import.meta.url), "utf8");
+  const block = engine.slice(engine.indexOf("A researched answer shows"), engine.indexOf("A researched answer shows") + 300);
+  // The old guard skipped the list as soon as the answer contained any link,
+  // which left the reader with numbers and no mapping.
+  assert.doesNotMatch(block, /\]\\\(https\?:/);
+  assert.match(block, /!\/\\nSources:\\n\\d\+\\\. \//);
+});

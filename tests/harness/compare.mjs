@@ -19,7 +19,9 @@ import { SCENARIOS, runScenario } from "./parity.mjs";
 // The sources list changed from bullets to numbers so an inline citation can
 // point at it. It is chrome, not content, so both forms compare equal.
 const normalizeSources = (text) =>
-  String(text || "").replace(/^(\d+)\. (https?:\/\/\S+)$/gm, "- $2");
+  String(text || "")
+    .replace(/^(\d+)\. \[(https?:\/\/\S+)\]\(\2\)$/gm, "- $2")
+    .replace(/^(\d+)\. (https?:\/\/\S+)$/gm, "- $2");
 
 const withoutTokens = (row) => {
   if (!row) return row;
