@@ -296,8 +296,10 @@ test("a new reply never drags the reader away from their position (18 Nov)", () 
   // than re-anchoring the (still offsetTop 0) question — but never if the
   // answer is already on screen or the reader scrolled away mid-stream.
   assert.match(list, /const settled = !streamingRef\.current \? answers\.at\(-1\) : undefined/);
-  assert.match(list, /answerVisible/);
-  assert.match(list, /const toAnswer = answerTop !== null && !answerVisible && !userScrolledRef\.current/);
+  // A partially visible answer no longer blocks the final positioning: on
+  // desktop the view now always moves to the start of the finished reply,
+  // unless the reader scrolled away.
+  assert.match(list, /const toAnswer = answerTop !== null && !userScrolledRef\.current/);
   assert.match(list, /anchor: toAnswer \? 'answer' : 'question'/);
   assert.match(list, /Date\.now\(\) - programmaticScrollRef\.current > 120/);
   // The ▲/▼ arrows move QUESTION to QUESTION (their answers stay visible).

@@ -357,3 +357,14 @@ test("an image query is about the subject, not the word Pictures", async () => {
   assert.match(step.args.query, /spacex/i);
   assert.doesNotMatch(step.args.query, /^Pictures/i);
 });
+
+test("a finished answer is scrolled into view on desktop", async () => {
+  const { readFileSync } = await import("node:fs");
+  const list = readFileSync(
+    new URL("../webapp/src/components/messages/MessageList.tsx", import.meta.url),
+    "utf8",
+  );
+  // A partially visible answer used to satisfy the check and the view stayed.
+  assert.match(list, /const toAnswer = answerTop !== null && !userScrolledRef\.current/);
+  assert.doesNotMatch(list, /answerVisible/);
+});

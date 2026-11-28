@@ -324,9 +324,11 @@ export const MessageList = ({
       // 或用户中途自己滚去读别处了，就不打断。
       const settled = !streamingRef.current ? answers.at(-1) : undefined
       const answerTop = settled ? settled.offsetTop - 12 : null
-      const answerVisible =
-        settled !== undefined && settled.getBoundingClientRect().top < el.getBoundingClientRect().bottom - 24
-      const toAnswer = answerTop !== null && !answerVisible && !userScrolledRef.current
+      // When the reply finishes, put its start at the top of the view. It used
+      // to require the answer to be entirely out of view, so a sliver showing
+      // counted as "visible" and the view never moved. The reader's own scroll
+      // still wins: that guard is above.
+      const toAnswer = answerTop !== null && !userScrolledRef.current
       // 手机键盘开着就是在输入：这时不做「问题固定在顶部」的桌面式定位，
       // 直接停在底部。可见区域只有半个屏幕，用户要看到刚问的问题和正在
       // 生成的回答，而不是一个几乎全被键盘盖住的空白区。
