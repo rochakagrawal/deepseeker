@@ -200,8 +200,12 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
             tooltip={t('searchConversations')}
             tooltipPlacement="bottom"
             onClick={() => {
-              // The finder is an overlay; on the drawer it must sit above it.
+              // The finder is an overlay drawn to the right of the sidebar, so
+              // leaving the sidebar open clipped it. Searching means the list
+              // is no longer what you are looking at: get it out of the way.
               useConversationFinder.getState().show()
+              if (mobile) closeMobileSider()
+              else setSiderCollapsed(true)
             }}
           />
           <IconButton
