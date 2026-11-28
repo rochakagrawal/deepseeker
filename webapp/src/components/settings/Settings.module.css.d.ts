@@ -33,6 +33,26 @@ declare const styles: {
   readonly "importConfirmText": string;
   readonly "deleteConfirm": string;
   readonly "deleteActions": string;
+  readonly "diag": string;
+  readonly "diagHead": string;
+  readonly "diagRun": string;
+  readonly "diagStatusRow": string;
+  readonly "diagDot": string;
+  readonly "diagOk": string;
+  readonly "diagIssues": string;
+  readonly "diagFixed": string;
+  readonly "diagRunning": string;
+  readonly "diagError": string;
+  readonly "diagStatus": string;
+  readonly "diagMeta": string;
+  readonly "diagSummary": string;
+  readonly "diagList": string;
+  readonly "diagListTitle": string;
+  readonly "diagItem": string;
+  readonly "diagSev": string;
+  readonly "diagSevHigh": string;
+  readonly "diagSevMedium": string;
+  readonly "diagSevLow": string;
 };
 export = styles;
 

@@ -1,6 +1,7 @@
 import clsx from 'clsx'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useSelf } from '../../services/self.js'
+import { fetchDiagnostics, type DiagRun, type DiagSeverity } from '../../services/diagnostics.js'
 import { syncNow } from '../../services/chat/dsSync.js'
 import {
   REASONING_LABEL_KEYS,
@@ -128,6 +129,7 @@ const SettingsContent = () => {
         <div role="tabpanel" className={styles.content}>
           {section === 'general' ? (
             <>
+              <AutoDiagnostics />
               <ThemeSetting />
               <ReadScaleSetting />
               <LocaleSetting />
@@ -573,6 +575,108 @@ const WriterSetting = () => {
         </div>
       }
     />
+  )
+}
+
+const STATUS_CLASS = {
+  running: styles.diagRunning,
+  ok: styles.diagOk,
+  issues: styles.diagIssues,
+  fixed: styles.diagFixed,
+  error: styles.diagError,
+} as const
+
+const SEVERITY_CLASS: Record<DiagSeverity, string> = {
+  high: styles.diagSevHigh,
+  medium: styles.diagSevMedium,
+  low: styles.diagSevLow,
+}
+
+/**
+ * Auto Diagnostics.
+ *
+ * The 15-minute job runs on the owner's Mac, not in the Worker: it reads the
+ * turn traces, decides whether anything is wrong, and posts its report. This
+ * panel is the window onto that report, on any device. It cannot start the
+ * job; it can show the last runs and what was fixed.
+ */
+const AutoDiagnostics = () => {
+  const t = useTranslate()
+  const [runs, setRuns] = useState<DiagRun[]>([])
+  const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const load = useCallback(async () => {
+    setState('loading')
+    try {
+      setRuns(await fetchDiagnostics(3))
+      setState('ready')
+    } catch {
+      setState('error')
+    }
+  }, [])
+  useEffect(() => {
+    void load()
+  }, [load])
+  const latest = runs[0]
+  return (
+    <div className={styles.diag}>
+      <div className={styles.diagHead}>
+        <div className={styles.text}>
+          <div className={styles.label}>{t('autoDiagnostics')}</div>
+          <div className={styles.description}>{t('autoDiagnosticsHint')}</div>
+        </div>
+        <Button variant="outlined" size="s" onClick={() => void load()}>
+          {t('autoDiagnosticsRefresh')}
+        </Button>
+      </div>
+      {state === 'error' ? (
+        <div className={clsx(styles.description, styles.error)}>{t('autoDiagnosticsUnavailable')}</div>
+      ) : null}
+      {state === 'loading' && !latest ? (
+        <div className={styles.description}>{t('autoDiagnosticsLoading')}</div>
+      ) : null}
+      {latest ? (
+        <div className={styles.diagRun}>
+          <div className={styles.diagStatusRow}>
+            <span className={clsx(styles.diagDot, STATUS_CLASS[latest.status])} />
+            <span className={styles.diagStatus}>{t(`autoDiagnosticsStatus_${latest.status}`)}</span>
+            <span className={styles.diagMeta}>
+              {new Date(latest.startedAt).toLocaleString()} · {latest.turns} turn(s)
+            </span>
+          </div>
+          {latest.summary ? <div className={styles.diagSummary}>{latest.summary}</div> : null}
+          {latest.findings.length > 0 ? (
+            <div className={styles.diagList}>
+              <div className={styles.diagListTitle}>{t('autoDiagnosticsFindings')}</div>
+              {latest.findings.slice(0, 6).map((finding, index) => (
+                <div key={`${finding.turn}-${finding.kind}-${index}`} className={styles.diagItem}>
+                  <span className={clsx(styles.diagSev, SEVERITY_CLASS[finding.severity])}>
+                    {finding.severity}
+                  </span>
+                  <span>
+                    {finding.title}
+                    <span className={styles.diagMeta}>
+                      {' '}
+                      · {finding.turn}
+                      {finding.question ? ` · ${finding.question}` : ''}
+                    </span>
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : null}
+          {latest.fixes.length > 0 ? (
+            <div className={styles.diagList}>
+              <div className={styles.diagListTitle}>{t('autoDiagnosticsFixes')}</div>
+              {latest.fixes.map((fix, index) => (
+                <div key={`fix-${index}`} className={styles.diagItem}>
+                  {fix}
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
   )
 }
 

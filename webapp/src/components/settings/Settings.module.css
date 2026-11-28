@@ -693,3 +693,102 @@
   font-size: 11px;
   opacity: 0.7;
 }
+
+/* Auto Diagnostics: the 15-minute job's last runs. */
+.diag {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--dsw-alias-border-l2-darkmode-thin);
+  border-radius: 12px;
+  margin-bottom: 16px;
+}
+.diagHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.diagRun {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-top: 1px solid var(--dsw-alias-border-l2-darkmode-thin);
+  padding-top: 10px;
+}
+.diagStatusRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.diagDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--dsw-alias-label-secondary, #888);
+}
+.diagOk {
+  background: #2f9e44;
+}
+.diagIssues {
+  background: #e8590c;
+}
+.diagFixed {
+  background: #1c7ed6;
+}
+.diagRunning {
+  background: #f08c00;
+}
+.diagError {
+  background: #c92a2a;
+}
+.diagStatus {
+  font-size: 13px;
+  font-weight: 600;
+}
+.diagMeta {
+  font-size: 12px;
+  opacity: 0.65;
+}
+.diagSummary {
+  font-size: 13px;
+  opacity: 0.9;
+}
+.diagList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.diagListTitle {
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.7;
+}
+.diagItem {
+  font-size: 13px;
+  line-height: 1.4;
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+.diagSev {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
+  flex: none;
+}
+.diagSevHigh {
+  color: #c92a2a;
+}
+.diagSevMedium {
+  color: #e8590c;
+}
+.diagSevLow {
+  color: #1c7ed6;
+}

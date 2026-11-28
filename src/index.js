@@ -2345,6 +2345,31 @@ async function ensureTraceLog(env) {
   traceSchemaReady = true;
 }
 
+/**
+ * Auto-diagnostics: the 15-minute check's own history.
+ *
+ * The job runs on the owner's machine, not in the Worker — it reads traces,
+ * decides whether something is broken, and posts the result here. Storing it
+ * in D1 rather than a local file is what makes the Settings panel work from
+ * any device, including the phone.
+ */
+async function ensureDiagnostics(env) {
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS diagnostics (
+       id TEXT PRIMARY KEY,
+       started_at INTEGER NOT NULL DEFAULT 0,
+       finished_at INTEGER NOT NULL DEFAULT 0,
+       status TEXT NOT NULL DEFAULT 'ok',
+       window_ms INTEGER NOT NULL DEFAULT 0,
+       turns INTEGER NOT NULL DEFAULT 0,
+       findings TEXT NOT NULL DEFAULT '[]',
+       fixes TEXT NOT NULL DEFAULT '[]',
+       summary TEXT NOT NULL DEFAULT '',
+       created_at INTEGER NOT NULL DEFAULT 0
+     )`,
+  ).run();
+}
+
 async function recordTrace(env, trace) {
   try {
     await ensureTraceLog(env);
@@ -3811,6 +3836,65 @@ export default {
     const owner = who.ownerId;
     const managed = await handleProfiles(request, url, env, who);
     if (managed) return managed;
+
+    if (url.pathname === "/v1/diagnostics" && request.method === "GET") {
+      if (!who.admin) return json({ error: "owner only" }, 403);
+      await ensureDiagnostics(env);
+      const limit = Math.max(1, Math.min(50, Number(url.searchParams.get("limit")) || 10));
+      const rows = await env.DB.prepare(
+        "SELECT id, started_at, finished_at, status, window_ms, turns, findings, fixes, summary FROM diagnostics ORDER BY started_at DESC LIMIT ?",
+      )
+        .bind(limit)
+        .all();
+      const parse = (value) => {
+        try {
+          return JSON.parse(value || "[]");
+        } catch {
+          return [];
+        }
+      };
+      return json({
+        runs: (rows.results || []).map((row) => ({
+          id: row.id,
+          startedAt: row.started_at,
+          finishedAt: row.finished_at,
+          status: row.status,
+          windowMs: row.window_ms,
+          turns: row.turns,
+          findings: parse(row.findings),
+          fixes: parse(row.fixes),
+          summary: row.summary,
+        })),
+      });
+    }
+
+    if (url.pathname === "/v1/diagnostics/report" && request.method === "POST") {
+      if (!who.admin) return json({ error: "owner only" }, 403);
+      const body = await request.json().catch(() => null);
+      if (!body || typeof body !== "object") return json({ error: "Expected a report" }, 400);
+      await ensureDiagnostics(env);
+      const id = String(body.id || crypto.randomUUID()).slice(0, 64);
+      const startedAt = Number(body.startedAt) || Date.now();
+      const finishedAt = Number(body.finishedAt) || Date.now();
+      const status = ["running", "ok", "issues", "fixed", "error"].includes(body.status)
+        ? body.status
+        : "ok";
+      const findings = JSON.stringify(Array.isArray(body.findings) ? body.findings.slice(0, 40) : []).slice(0, 60_000);
+      const fixes = JSON.stringify(Array.isArray(body.fixes) ? body.fixes.slice(0, 20) : []).slice(0, 30_000);
+      const summary = String(body.summary || "").slice(0, 2000);
+      const turns = Math.max(0, Math.min(10_000, Number(body.turns) || 0));
+      const windowMs = Math.max(0, Math.min(86_400_000, Number(body.windowMs) || 0));
+      await env.DB.prepare(
+        `INSERT INTO diagnostics (id, started_at, finished_at, status, window_ms, turns, findings, fixes, summary, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           finished_at = excluded.finished_at, status = excluded.status, window_ms = excluded.window_ms,
+           turns = excluded.turns, findings = excluded.findings, fixes = excluded.fixes, summary = excluded.summary`,
+      )
+        .bind(id, startedAt, finishedAt, status, windowMs, turns, findings, fixes, summary, Date.now())
+        .run();
+      return json({ id });
+    }
 
     if (url.pathname === "/v1/profile/self" && request.method === "GET") {
       // The /app settings screen shows who is signed in: which PIN profile

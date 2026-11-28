@@ -20,6 +20,9 @@ desktop/build/
 .onemap-account
 .sync-token
 
+# Auto-diagnostics local state
+diagnostics/latest.json
+
 # Local media and generated documents
 media/
 *.pdf
