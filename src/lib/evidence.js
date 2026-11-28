@@ -280,6 +280,7 @@ export function evidenceBrief(evidence, assessment) {
     `Sources: ${assessment.domains.join(", ") || "none"}.`,
     "Rules: use only what the sources establish. The subject's own website proves existence, not reputation. If sufficiency is weak or unavailable, say plainly what could not be verified and qualify the conclusion; never call it verified.",
     "Do not introduce a figure that is not in the sources or in the question. If the answer needs a number the evidence does not contain, write the answer without it or mark it as an estimate.",
+    "The sources span different years. For anything that changes (structure, leadership, prices, rules) use the most recent published source, say when the change happened, and never present an older arrangement as the current one.",
   ];
   if (assessment.sufficiency === "contradictory" && assessment.conflicts?.length) {
     lines.push(

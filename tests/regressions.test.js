@@ -254,3 +254,14 @@ test("a public question may not use the owner's inbox", () => {
   });
   assert.equal(personal.tools.deny.includes("gmail_search"), false);
 });
+
+test("the evidence brief tells the writer to prefer the newest source", async () => {
+  // The SocGen answer described the 2017 organisation as current while the
+  // packet also held the 2024 and 2025 documents.
+  const { evidenceBrief } = await import("../src/lib/evidence.js");
+  const brief = evidenceBrief(
+    { required: true, mode: "current", claimsToVerify: ["current_fact"] },
+    { sufficiency: "sufficient", domains: ["societegenerale.com"], reason: "one domain" },
+  );
+  assert.match(brief, /most recent published source/);
+});
