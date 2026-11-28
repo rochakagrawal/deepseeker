@@ -1215,8 +1215,11 @@ async function readPage(env, url) {
 const RESEARCH_TTL_MS = 15 * 60 * 1000;
 
 /** Stable cache key for a research request. */
-async function researchKey(query, pages, deep) {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${query}|${pages}|${deep ? "deep" : "quick"}`));
+async function researchKey(query, pages, deep, queries = []) {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(`${query}|${pages}|${deep ? "deep" : "quick"}|${queries.join("|")}`),
+  );
   return `cache/research/${[...new Uint8Array(digest)].slice(0, 12).map((b) => b.toString(16).padStart(2, "0")).join("")}.json`;
 }
 
@@ -1313,7 +1316,13 @@ export function comparisonQueries(text) {
   const left = clean(pair[1]);
   const right = clean(pair[2]);
   const usable = (side) => side.length >= 2 && side.length <= 60 && !/\b(which|what|better|best)\b/i.test(side);
-  return usable(left) && usable(right) ? [left, right] : [];
+  // "Compare the 2024 and 2025 rules" is a time range, not two subjects. The
+  // splitter used to take "2024" as a side, search for the year, and read
+  // Wikipedia's 2024 page — a junk query that crowded out a real one.
+  const yearLike = (side) => /^\d{1,4}$/.test(side) || /^(?:the\s+)?(?:19|20)\d{2}s?$/i.test(side);
+  return usable(left) && usable(right) && !yearLike(left) && !yearLike(right)
+    ? [left, right]
+    : [];
 }
 
 /** Keys that make an index usable. Absent key, absent engine. */
@@ -1351,10 +1360,17 @@ async function runResearch(env, args, provider, options = {}) {
   // Five, not three: a survey or a comparison often needs a fourth or fifth
   // source, and the model can only ask for what the tool will fetch.
   const pagesWanted = Number.isFinite(Number(args?.pages)) ? Math.max(0, Math.min(6, Number(args.pages))) : 4;
+  // The classifier's decomposition, before any cache lookup: two runs that ask
+  // the same words but split them into different sub-questions must not share
+  // one cached packet. Without this, fixing the splitter still served the old
+  // packet for fifteen minutes.
+  const planned = Array.isArray(args?.queries)
+    ? args.queries.map((entry) => cleanSearchQuery(entry)).filter(Boolean).slice(0, 4)
+    : [];
   // Cached in R2, not D1: a repeat question inside 15 minutes costs no search
   // quota and no database read at all.
   const deep = args?.deep === true;
-  const cacheKey = await researchKey(query, pagesWanted, deep);
+  const cacheKey = await researchKey(query, pagesWanted, deep, planned);
   try {
     const hit = await env.MEDIA.get(cacheKey);
     if (hit) {
@@ -1390,9 +1406,6 @@ async function runResearch(env, args, provider, options = {}) {
   const sides = comparisonQueries(query);
   // The planner's decomposition comes first when it exists, then the named
   // comparison sides, then the rephrased angles.
-  const planned = Array.isArray(args?.queries)
-    ? args.queries.map((entry) => cleanSearchQuery(entry)).filter(Boolean)
-    : [];
   const queries = [...new Set([query, ...planned, ...sides, ...expanded])].slice(0, 4);
   if (planned.length > 0) {
     trace?.({ kind: "plan", note: `sub-questions: ${planned.join(" / ").slice(0, 180)}` });

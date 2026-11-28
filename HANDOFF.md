@@ -87,9 +87,11 @@ Concrete symptoms, all observed:
    another. Cause: the classifier is a free tier model and intermittently
    unavailable; the fallback then defaults to checking. Mitigated with a cached
    verdict per question, not eliminated.
-4. **Depth is shallow relative to ChatGPT** on comparisons and decisions: one
-   research packet of 1 to 5 pages, maybe split per side, then a single writing
-   pass. ChatGPT reads more and structures more.
+4. **Depth is shallower than ChatGPT** on comparisons and decisions. Research
+   now takes up to four queries — the classifier's decomposition of a multi-part
+   question, both sides of a named comparison, and rephrased angles — and reads
+   3 to 5 pages. It is still one research call and one writing pass, not a loop
+   that notices a gap and goes back for it. ChatGPT reads more, in more rounds.
 5. **Reasoning is visible and expensive.** Deep Think shows the model's thinking
    in the client, and at Max it produced 36 to 51 second turns.
 6. **Citations are a footer list**, not inline claims. A reader cannot see which
