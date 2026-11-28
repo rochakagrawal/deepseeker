@@ -543,10 +543,10 @@ test("⌥S toggles the conversation list and ⌘, opens settings (18 Nov)", () =
   const finder = readFileSync(new URL("../webapp/src/components/search/ConversationFinder.tsx", import.meta.url), "utf8");
   assert.match(finder, /event\.stopPropagation\(\)/);
   assert.match(app, /closedAt < 400/);
-  // The sidebar header keeps only the name and the collapse button — the
-  // search and floating pins were removed at the user's request.
+  // The sidebar header has a search button again (the user missed it), and no
+  // floating pin: that lives in the Window menu.
   const sider = readFileSync(new URL("../webapp/src/components/sider/Sider.tsx", import.meta.url), "utf8");
-  assert.doesNotMatch(sider, /IconSearchOutline16/);
+  assert.match(sider, /IconSearchOutline16/);
   assert.doesNotMatch(sider, /IconPipOutline16/);
   // Panel-only, as asked: Esc opens the LEFT SIDEBAR (not the ⌘K overlay),
   // selected at the current conversation; ↑/↓ walk conversations, Enter opens,

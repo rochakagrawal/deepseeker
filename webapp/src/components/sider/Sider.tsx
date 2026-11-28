@@ -1,11 +1,12 @@
 import clsx from 'clsx'
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { useTranslate } from '../../i18n/index.js'
-import { IconPanelLeftOutline16, IconPinOutline16, IconRefreshOutline16, IconSettingsOutline16, NewChatIcon } from '../base/icons.js'
+import { IconPanelLeftOutline16, IconPinOutline16, IconRefreshOutline16, IconSearchOutline16, IconSettingsOutline16, NewChatIcon } from '../base/icons.js'
 import { SIDER_DEFAULT_WIDTH, SIDER_MAX_WIDTH, SIDER_MIN_WIDTH, setSiderCollapsed, setSiderPinned, setSiderWidth, useSettings } from '../../services/settings.js'
 import { requestNativeDrag } from '../../services/native.js'
 import { groupSessions } from '../../services/chat/sessionGroups.js'
 import { setSiderOrder } from './siderKeys.js'
+import { useConversationFinder } from '../search/conversationFinderState.js'
 import { importOlder } from '../../services/chat/dsSync.js'
 import { newChat, removeSession, useChatStore } from '../../services/chat/store.js'
 import type { SessionSummary } from '../../services/chat/types.js'
@@ -193,6 +194,16 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
           <div className={styles.appVersion}>v{__APP_VERSION__}</div>
         </div>
         <div className={styles.topActions}>
+          <IconButton
+            size="m"
+            icon={<IconSearchOutline16 />}
+            tooltip={t('searchConversations')}
+            tooltipPlacement="bottom"
+            onClick={() => {
+              // The finder is an overlay; on the drawer it must sit above it.
+              useConversationFinder.getState().show()
+            }}
+          />
           <IconButton
             size="m"
             tone={pinned ? 'primary' : 'tertiary'}

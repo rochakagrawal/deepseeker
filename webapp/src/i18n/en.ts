@@ -171,6 +171,7 @@ export const en = {
   reasoningSettingTitle: 'Reasoning level',
   reasoningSettingHint: 'Only used when Deep Think is on. Auto thinks at High; Low/High/Max fix the level.',
   writerModelTitle: 'Writer model',
+  searchConversations: 'Search conversations',
   writerModelHint: 'The model that writes the answer. Lookups and tool calls stay on the fast default, so a heavier writer does not slow every step. Prices are per million tokens, input / output.',
   researchModelTitle: 'Research model',
   researchModelHint: 'The model that decides queries, reads pages and runs tool rounds. Routing and classification stay on the free classifier.',

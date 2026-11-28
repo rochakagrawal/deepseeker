@@ -15,6 +15,7 @@ import { SearchPanel } from '../components/search/SearchPanel.js'
 import { closeSearchPanel } from '../components/search/searchPanelState.js'
 import { isModalOpen } from '../components/base/Modal.js'
 import { useDialog } from '../components/base/dialogState.js'
+import { useSettingsDialog } from '../components/settings/settingsDialogState.js'
 import { useBackSwipe } from './backSwipe.js'
 import { loadPins } from '../services/chat/pins.js'
 import { ConversationFinder } from '../components/search/ConversationFinder.js'
@@ -177,7 +178,12 @@ export const App = () => {
         }
         return
       }
-      if ((event.metaKey || event.altKey) && code === 'KeyF') {
+      if (event.metaKey && !event.altKey && code === 'KeyF') {
+        event.preventDefault()
+        useConversationFinder.getState().show()
+        return
+      }
+      if (event.altKey && !meta && code === 'KeyF') {
         event.preventDefault()
         setFast(!useSettings.getState().fast)
         return
@@ -312,6 +318,12 @@ export const App = () => {
           openSiderKeys(index, count)
           return
         }
+        // Wide window: Escape opens conversation search, as it used to. It is
+        // skipped while a dialog owns the key.
+        if (useSettingsDialog.getState().open || useDialog.getState().request !== null) {
+          return
+        }
+        useConversationFinder.getState().show()
         return
       }
     }
