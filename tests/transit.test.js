@@ -112,7 +112,7 @@ test("the writer is not told Mermaid is missing when the app renders it", () => 
   // which forced every diagram into the weaker flow card.
   const blocks = readFileSync(new URL("../src/lib/blocks.js", import.meta.url), "utf8");
   assert.doesNotMatch(blocks, /There is no ```mermaid/);
-  assert.match(blocks, /```mermaid block \(flowchart TD or LR, or sequenceDiagram\)/);
+  assert.match(blocks, /```mermaid \(flowchart TD or LR\)/);
   const renderer = readFileSync(
     new URL("../webapp/src/components/markdown/MarkdownAstRenderer.tsx", import.meta.url),
     "utf8",

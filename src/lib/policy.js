@@ -355,7 +355,7 @@ export function decide(options = {}) {
       ? "The user asked for an infographic. Write one ```infographic block with a short title, a single headline number, two to four labelled steps with icons, and one takeaway. Do not also generate an image."
       : wantsArchitecture
         ? "The user asked for a layered architecture. Write one ```architecture block with a title and two to five layers, each with a short name and two to four item cards. Do not call generate_image or edit_image."
-        : "The user asked for a diagram or flowchart. Write a ```mermaid block (or a ```flow card for a simple linear chain) with the exact labels. Do not call generate_image or edit_image; they cannot draw boxes, text or arrows.";
+        : "The user asked for a diagram or flowchart. Write a ```flow card with the exact labels, one step per stage; use ```mermaid only if it branches. Do not call generate_image or edit_image; they cannot draw boxes, text or arrows.";
   }
   return result;
 }

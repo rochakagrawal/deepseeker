@@ -594,7 +594,7 @@ const IMAGE_TOOL = {
   function: {
     name: "generate_image",
     description:
-      "Generate an image from a text prompt and return a link to it. Use it when the user asks for a picture, illustration, logo, card, or any visual. The result is a square PNG. Never use this for a diagram, flowchart, architecture, chart, or anything containing words: an image model approximates pixels, so labels and connections come out wrong. Write a ```mermaid block instead and the app draws it exactly.",
+      "Generate an image from a text prompt and return a link to it. Use it when the user asks for a picture, illustration, logo, card, or any visual. The result is a square PNG. Never use this for a diagram, flowchart, architecture, chart, or anything containing words: an image model approximates pixels, so labels and connections come out wrong. Write a ```flow card instead (or ```mermaid when it branches) and the app draws it exactly.",
     parameters: {
       type: "object",
       properties: {

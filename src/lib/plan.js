@@ -21,7 +21,7 @@ const CARD_FOR = {
   document: { kind: "document", cards: [], required: false },
   image: { kind: "image", cards: [], required: false },
   chart: { kind: "chart", cards: ["chart"], required: true },
-  diagram: { kind: "diagram", cards: ["mermaid"], required: true },
+  diagram: { kind: "diagram", cards: ["flow"], required: true },
   infographic: { kind: "infographic", cards: ["infographic"], required: true },
   photo: { kind: "photo", cards: ["place", "gallery"], required: true },
   text: { kind: "text", cards: [], required: false },
@@ -298,6 +298,7 @@ export function verifyAnswer(plan, text) {
   // A native flow card and a Mermaid block are both a diagram.
   const alternatives = {
     mermaid: ["mermaid", "flow"],
+    flow: ["flow", "mermaid"],
     architecture: ["architecture", "mermaid", "flow"],
   };
   const missing = required.filter(
