@@ -153,7 +153,18 @@ export function photoQuery({ question = "", intent = null, context = [] } = {}) 
 const stepsFor = ({ routed, presentation, question, evidence, intent, context = [] }) => {
   const steps = [];
   if (routed?.tool && routed.tool !== "none") {
-    steps.push({ tool: routed.tool, args: routed.args || {}, why: "routed", required: true });
+    const args = { ...(routed.args || {}) };
+    // The classifier's decomposition of a multi-part question: one search per
+    // part. It only shapes the routed research call; it does not create one.
+    if (
+      (routed.tool === "research" || routed.tool === "web_search") &&
+      Array.isArray(intent?.queries) &&
+      intent.queries.length > 0 &&
+      !args.queries
+    ) {
+      args.queries = intent.queries;
+    }
+    steps.push({ tool: routed.tool, args, why: "routed", required: true });
   }
   // A landmark without a photograph is an incomplete answer, not a style
   // choice. One search returns six pictures: the hero and the grid.
@@ -164,32 +175,12 @@ const stepsFor = ({ routed, presentation, question, evidence, intent, context = 
       if (step.tool === "research" && step.why === "routed") step.why = "evidence";
     }
   }
-  if (evidence.required && !steps.some((step) => step.tool === "research")) {
-    steps.push({
-      tool: "research",
-      args: {
-        query: String(question || "").slice(0, 300),
-        // The classifier's decomposition: one search per part rather than one
-        // search for the whole sentence.
-        ...(Array.isArray(intent?.queries) && intent.queries.length > 0
-          ? { queries: intent.queries }
-          : {}),
-        // A default check is one page. Deep modes buy more.
-        pages: evidence.lightweight
-          ? 1
-          : intent?.effort === "deep"
-            ? 4
-            : evidence.mode === "decision"
-              ? 3
-              : evidence.mode === "current"
-                ? 2
-                : 3,
-        deep: intent?.effort === "deep",
-      },
-      why: "evidence",
-      required: true,
-    });
-  }
+  // The router may ask for research; the evidence layer may not. It used to
+  // add a required search here whenever it judged the question checkable, which
+  // is how a follow-up about the user's own mailbox was sent to the web before
+  // the writer — the one model that had the thread — was allowed to look at it.
+  // The requirement now travels in `plan.evidence` for the writer and the
+  // verifier, and a correction runs if the answer arrives with no source.
   if (presentation.kind === "photo" && !steps.some((step) => step.tool === "image_search")) {
     steps.push({
       tool: "image_search",
@@ -304,14 +295,10 @@ export function buildPlan({ intent, routed, question, context = [], images = 0 }
     evidence.freshness = "none";
     evidence.crossVerification = false;
   }
-  // A question about the world outside does not need the owner's mailbox or
-  // calendar. A model once searched Gmail for "socgen group functions" and
-  // spent two seconds on it.
-  const personalCue =
-    /\b(my|our)\s+(inbox|e-?mails?|mail|gmail|calendar|schedule|meetings?|diary|agenda)\b|\bunread\b|\bfree slots?\b/i.test(
-      String(question || ""),
-    );
-  const denyPersonal = evidence.required && !personalCue;
+  // Tools are permissioned by the user's switches, not by a judgement about
+  // the question. A web-shaped question used to remove Gmail here, which turned
+  // "which invitation do you mean?" — a follow-up about mail just read — into a
+  // web search. An unused tool costs nothing; a missing one costs the answer.
   const steps = stepsFor({ routed, presentation, question, evidence, intent, context });
   // A multi-part decision gets a sectioned brief instead of a compact answer.
   // A questionnaire is never a brief: its sections are the user's questions,
@@ -325,14 +312,9 @@ export function buildPlan({ intent, routed, question, context = [], images = 0 }
     steps,
     tools: {
       allow: Array.isArray(routed?.delegate) ? [...routed.delegate] : [],
-      deny: [
-        ...new Set([
-          ...(Array.isArray(routed?.deny) ? routed.deny : []),
-          ...(denyPersonal
-            ? ["gmail_search", "gmail_read", "calendar_list_events", "calendar_free_slots"]
-            : []),
-        ]),
-      ],
+      // Only the policy's own reasons remain: a form takes no tools, a trust
+      // question takes no pictures. Nothing here is decided by the classifier.
+      deny: [...new Set([...(Array.isArray(routed?.deny) ? routed.deny : [])])],
     },
     presentation,
     evidence,

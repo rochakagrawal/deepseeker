@@ -40,6 +40,7 @@ import { chooseIntent, intentPrompt } from "./lib/intent.js";
 import { GEMINI_MODELS, GROQ_MODELS, WRITER_MODEL_IDS } from "./lib/models.js";
 import { decide } from "./lib/policy.js";
 import { buildPlan, verifyAnswer } from "./lib/plan.js";
+import { contextMessages } from "./lib/context.js";
 import { ACTION_TOOLS, TOOLKIT } from "./lib/capabilities.js";
 import { assessEvidence, evidenceBrief, looksLikeQuestionnaire } from "./lib/evidence.js";
 import { checkClaims, findContradictions } from "./lib/claims.js";
@@ -1573,9 +1574,7 @@ async function prepareTurn(request, env, owner = "") {
 
   // The model for this turn is not chosen yet; the compactor uses the cheap
   // title model anyway. A compaction failure must never take the turn with it.
-  const context = compacted.messages
-    .filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
-    .map((m) => ({ role: m.role, content: m.content }));
+  const context = contextMessages(compacted.messages);
 
   // A Go model id is not valid on DeepSeek's API. Switching provider must switch
   // to that provider's own model, exactly as the Mac's resend does.
@@ -2542,9 +2541,17 @@ async function classifyWithDirect(env, prompt) {
 
 async function routeQuestion(env, question, context = [], options = {}) {
   if (!question) return null;
+  // The classifier sees more of the last answer than a 300-character slice: a
+  // long answer's closing lines carry the source note, and cutting them off is
+  // how a mailbox answer looked like a brand-new question.
+  const excerptFor = (message) => {
+    const text = String(message.content || "");
+    if (text.length <= 900) return text;
+    return `${text.slice(0, 500)}…${text.slice(-400)}`;
+  };
   const recent = (Array.isArray(context) ? context : [])
     .slice(-4)
-    .map((message) => `${message.role}: ${String(message.content || "").slice(0, 300)}`)
+    .map((message) => `${message.role}: ${excerptFor(message)}`)
     .join("\n");
 
   // The classifier answers first. The heuristics used to run first and the

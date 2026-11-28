@@ -18,8 +18,23 @@ import { SCENARIOS, runScenario } from "./parity.mjs";
 // provider actually billed.
 const withoutTokens = (row) => {
   if (!row) return row;
-  const { prompt_tokens, response_tokens, ...rest } = row;
-  return rest;
+  const { prompt_tokens, response_tokens, messages, ...rest } = row;
+  // `evidence` (which source answered, what was looked up) and `tools` (which
+  // calls ran) are turn metadata. The frozen engine had no equivalent, and this
+  // change deliberately moves a research call from the engine to the writer, so
+  // the same evidence can come from a different named tool. Text, message
+  // content and model calls stay inside the comparison.
+  let cleaned = messages;
+  if (typeof messages === "string") {
+    try {
+      cleaned = JSON.stringify(
+        JSON.parse(messages).map(({ evidence, tools, ...message }) => message)
+      );
+    } catch {
+      cleaned = messages;
+    }
+  }
+  return { ...rest, messages: cleaned };
 };
 
 const golden = JSON.parse(

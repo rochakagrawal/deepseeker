@@ -21,6 +21,7 @@
  */
 
 import { newTrace, pushEvent, traceOutcome, traceRoute } from "./lib/trace.js";
+import { sourceOfTools } from "./lib/context.js";
 
 export const STEP_VERSION = 3;
 
@@ -219,6 +220,39 @@ export function packTurn(turn) {
 }
 
 const unique = (values) => [...new Set(values)];
+
+/** The few arguments worth remembering: what was searched, which message read. */
+const LOOKUP_ARG_KEYS = ["query", "message_id", "thread_id", "url", "flight", "base", "quote", "count", "max_results"];
+
+function compactArgs(args) {
+  const out = {};
+  for (const key of LOOKUP_ARG_KEYS) {
+    const value = args?.[key];
+    if (typeof value === "string" && value.trim()) out[key] = value.slice(0, 160);
+    else if (typeof value === "number") out[key] = value;
+  }
+  return out;
+}
+
+/**
+ * Where this turn looked, so the next turn can continue instead of guessing.
+ *
+ * A follow-up used to be classified from a 300-character slice of the previous
+ * answer with no record of which tools produced it. "Which invitation do you
+ * mean?" therefore looked like a fresh web question. This summary travels with
+ * the assistant message and is put back into the next turn's context: Gmail
+ * stays Gmail, and the writer can reopen the exact search it used.
+ */
+function evidenceSummary(state) {
+  const used = (state.toolsUsed || []).filter((tool) => tool.ok !== false);
+  const source = sourceOfTools(state.toolsUsed);
+  if (!source) return null;
+  const lookups = used
+    .filter((tool) => /^gmail_|^calendar_|^(research|web_search|read_url|market|transit_route|flight)$/.test(tool.name))
+    .slice(-6)
+    .map((tool) => ({ name: tool.name, args: compactArgs(tool.args) }));
+  return { source, ...(lookups.length > 0 ? { lookups } : {}) };
+}
 
 function addSources(state, text, limit = 8) {
   for (const url of String(text || "").match(/https?:\/\/[^\s)"']+/g) || []) {
@@ -765,6 +799,13 @@ async function routeStep(state, io, deps) {
   } catch {
     // Logging must not break a turn.
   }
+  if (state.plan?.evidence?.required && !state.plan?.evidence?.selfEvident) {
+    // The requirement travels with the answer instead of being executed before
+    // it. The writer has the thread and the tools; it decides which source to
+    // consult, and the engine checks afterwards that one was.
+    state.toolSystem +=
+      "\n\nThis answer is checkable. Consult research or web_search before you assert a current, contested or verifiable fact, and cite what you read. If a check cannot be run, say so in the answer instead of presenting it as verified.";
+  }
   if (state.visualVerdict === "diagram") {
     state.visualNote =
       "Where the topic is complex and a diagram would explain it better than paragraphs would, a ```flow block with one step per stage explains it: title, a short detail, and an icon. Where prose already carries it, leave it out.";
@@ -1104,7 +1145,7 @@ async function runRoutedTool(state, io, deps, routed) {
       if (routed.tool === "read_url") state.counts.read_url += 1;
       if (routed.tool === "show_map") state.counts.show_map += 1;
       if (routed.tool === "image_search") state.counts.image_search += 1;
-      state.toolsUsed.push({ name: routed.tool, ok: true });
+      state.toolsUsed.push({ name: routed.tool, ok: true, args: routed.args || {} });
       // The router said a photograph would help, so fetch real ones now. The
       // model still decides whether to show one; without URLs it cannot.
       if (
@@ -1181,7 +1222,7 @@ async function gatherStep(state, io, deps) {
           onTrace: traceHook(state),
         });
         state.stageMs.tools += Date.now() - started;
-        state.toolsUsed.push({ name: verifyStep.tool, ok: true });
+        state.toolsUsed.push({ name: verifyStep.tool, ok: true, args: verifyStep.args || {} });
         // The evidence is in hand; offering the same search again invited a
         // duplicate research round that added seconds for nothing.
         if (verifyStep.tool === "research" || verifyStep.tool === "web_search") {
@@ -1505,7 +1546,7 @@ async function gatherSettle(state, io, deps) {
       continue;
     }
     state.toolsUsed.push(
-      entry.ok ? { name, ok: true } : { name, ok: false, error: entry.error },
+      entry.ok ? { name, ok: true, args: entry.args || {} } : { name, ok: false, error: entry.error },
     );
     addMapBlock(state, content);
     if (name === "image_search" && entry.ok) {
@@ -1719,7 +1760,7 @@ async function writeStep(state, io, deps) {
                 state.sources.push(entry.url);
               }
             }
-            state.toolsUsed.push({ name: "web_search", ok: true });
+            state.toolsUsed.push({ name: "web_search", ok: true, args: { query } });
           },
           firstTokenFallbackMs: turn.fastRequested ? 20_000 : 0,
           signal: io.signal,
@@ -1776,7 +1817,7 @@ async function writeStep(state, io, deps) {
             ok = false;
             content = `The ${name} tool failed: ${error instanceof Error ? error.message : String(error)}. Say so plainly; do not work around it silently.`;
           }
-          state.toolsUsed.push({ name, ok });
+          state.toolsUsed.push({ name, ok, ...(ok ? { args } : {}) });
           addMapBlock(state, content);
           if (WEB_SOURCE_TOOLS.has(name)) addSources(state, content);
           state.thread.push({
@@ -1917,6 +1958,70 @@ async function writeStep(state, io, deps) {
       answer.text = deps.stripInstructionEcho ? deps.stripInstructionEcho(cleaned) : cleaned;
     }
 
+    /**
+     * One search, one revision, then replace the bubble.
+     *
+     * Used when an answer claims a search that never ran, and when a turn the
+     * evidence policy called checkable arrives with no source at all. Bounded
+     * by the turn budget: when the check cannot run, the footer says so rather
+     * than the answer pretending it was verified.
+     */
+    const reviseWithSearch = async ({ query, pages, instruction }) => {
+      const canSearch =
+        turn.useTools === true &&
+        turn.nativeSearch !== true &&
+        state.counts.web_search < state.limits.search &&
+        Date.now() < state.deadlineAt - 30_000;
+      if (!canSearch) return "";
+      try {
+        const asked = String(query || "").slice(0, 300);
+        const found = await deps.executeTool(
+          io.env,
+          "research",
+          { query: asked, pages: pages || 2 },
+          {
+            webProvider: turn.webProvider,
+            conversationId: turn.conversation.id,
+            deep: false,
+            onTrace: traceHook(state),
+          },
+        );
+        const text = String(found || "").trim();
+        if (!text) return "";
+        state.counts.web_search += 1;
+        state.evidenceText += `\n${text}`;
+        state.toolsUsed.push({ name: "research", ok: true, args: { query: asked } });
+        try {
+          addSources(state, text);
+        } catch {
+          // Source extraction is best effort; the evidence is still in context.
+        }
+        const fixedStartedAt = Date.now();
+        const fixed = await deps.callProvider({
+          provider,
+          model: turn.writerModel || turn.modelForTurn,
+          messages: [
+            ...state.thread,
+            { role: "assistant", content: answer.text },
+            { role: "user", content: `${instruction}\n\nEvidence:\n\n${text}` },
+          ],
+          systemPrompt: finalSystem,
+          key: state.key,
+          conversationId: turn.conversation.id,
+          reasoningEffort: deps.effortForRound(turn.plan, { toolRan: true }),
+          fallback: deps.fallbackFor(io.env, provider),
+          signal: io.signal,
+        });
+        state.stageMs.model += Date.now() - fixedStartedAt;
+        addUsage(state, fixed.usage);
+        const again = deps.stripToolText(String(fixed.text || "").trim());
+        return again ? (deps.stripInstructionEcho ? deps.stripInstructionEcho(again) : again) : "";
+      } catch {
+        // A failed correction leaves the footer below.
+        return "";
+      }
+    };
+
     // A search that never ran cannot be claimed. Detection is deterministic;
     // the correction is one bounded check and one revision when the budget
     // allows, and an honest label when it does not.
@@ -1925,64 +2030,52 @@ async function writeStep(state, io, deps) {
       deps.claimsUnrunSearch(answer.text, state.toolsUsed)
     ) {
       pushEvent(state.trace, { kind: "note", note: "answer claimed a search that did not run" });
-      const canSearch =
-        turn.useTools === true &&
-        turn.nativeSearch !== true &&
-        state.counts.web_search < state.limits.search &&
-        Date.now() < state.deadlineAt - 30_000;
-      let revised = "";
-      if (canSearch) {
-        try {
-          const found = await deps.executeTool(
-            io.env,
-            "research",
-            { query: String(turn.question.content || "").slice(0, 300), pages: 2 },
-            {
-              webProvider: turn.webProvider,
-              conversationId: turn.conversation.id,
-              deep: false,
-              onTrace: traceHook(state),
-            },
-          );
-          const text = String(found || "").trim();
-          if (text) {
-            state.counts.web_search += 1;
-            state.evidenceText += `\n${text}`;
-            state.toolsUsed.push({ name: "research", ok: true });
-            const fixedStartedAt = Date.now();
-            const fixed = await deps.callProvider({
-              provider,
-              model: turn.writerModel || turn.modelForTurn,
-              messages: [
-                ...state.thread,
-                { role: "assistant", content: answer.text },
-                {
-                  role: "user",
-                  content: `A web search has now been run. Evidence:\n\n${text}\n\nRewrite the answer using it. Do not claim any search beyond this one, and do not say a search found nothing unless the evidence really contains nothing.`,
-                },
-              ],
-              systemPrompt: finalSystem,
-              key: state.key,
-              conversationId: turn.conversation.id,
-              reasoningEffort: deps.effortForRound(turn.plan, { toolRan: true }),
-              fallback: deps.fallbackFor(io.env, provider),
-              signal: io.signal,
-            });
-            state.stageMs.model += Date.now() - fixedStartedAt;
-            addUsage(state, fixed.usage);
-            const again = deps.stripToolText(String(fixed.text || "").trim());
-            if (again) revised = deps.stripInstructionEcho ? deps.stripInstructionEcho(again) : again;
-          }
-        } catch {
-          // A failed correction leaves the label below.
-        }
-      }
+      const revised = await reviseWithSearch({
+        query: turn.question.content,
+        pages: 2,
+        instruction:
+          "A web search has now been run. Rewrite the answer using it. Do not claim any search beyond this one, and do not say a search found nothing unless the evidence really contains nothing.",
+      });
       if (revised) {
         answer = { ...answer, text: revised };
         io.send({ type: "reset" });
         io.send({ type: "delta", text: revised });
       } else {
         state.phantomSearchUncorrected = true;
+      }
+    }
+
+    // The evidence contract, checked afterwards.
+    //
+    // The classifier may say an answer is checkable, but the engine no longer
+    // searches behind the writer's back: the writer has the thread, the tools
+    // and the requirement, and decides. If it answers anyway with no source at
+    // all, this runs the check once and asks for one revision — never a silent
+    // unchecked answer presented as verified.
+    if (
+      state.plan?.evidence?.required &&
+      !state.plan?.evidence?.selfEvident &&
+      !state.correctedForEvidence &&
+      state.sources.length === 0 &&
+      state.counts.web_search === 0 &&
+      !state.toolsUsed.some(
+        (tool) => tool.ok !== false && /^gmail_|^calendar_|^(research|web_search|read_url|firecrawl)$/.test(tool.name),
+      )
+    ) {
+      state.correctedForEvidence = true;
+      pushEvent(state.trace, { kind: "note", note: "answer had no source; one correction ran" });
+      const revised = await reviseWithSearch({
+        query: turn.question.content,
+        pages: state.plan.evidence.mode === "current" ? 2 : 3,
+        instruction:
+          "This answer needed a source and was written without one. A search has now been run. Rewrite the answer using the evidence: keep what it supports, drop or qualify what it does not, and do not invent citations.",
+      });
+      if (revised) {
+        answer = { ...answer, text: revised };
+        io.send({ type: "reset" });
+        io.send({ type: "delta", text: revised });
+      } else {
+        state.evidenceUnchecked = true;
       }
     }
 
@@ -2308,7 +2401,9 @@ async function writeStep(state, io, deps) {
     const levelNote = level === "none" ? "thinking off" : `thinking ${level}`;
     const phantomNote = state.phantomSearchUncorrected
       ? "_(No web search was run for this answer.)_\n\n"
-      : "";
+      : state.evidenceUnchecked
+        ? "_(No source could be checked for this answer.)_\n\n"
+        : "";
     const closingNotes = `${phantomNote}${deps.toolsNote(state.toolsUsed)}${deps.dataNote(state.toolsUsed)}\n\n_Answered in ${seconds} s${stageNote ? ` · ${stageNote}` : ""} · via ${providerLabel}${modelName ? ` · ${modelName}` : ""} · ${levelNote}_`;
     const alreadyFooted = /_Answered in [^_]*_\s*$/.test(String(answer.text || "").trimEnd());
     const isContinuation = String(turn.body?.message || "").trimEnd().endsWith("_(stopped)_");
@@ -2326,6 +2421,7 @@ async function writeStep(state, io, deps) {
     state.answer = answer;
     state.answerText = text;
     state.succeeded = succeeded;
+    state.evidenceSummary = evidenceSummary(state);
     state.failed = failed;
     state.titleForTurn =
       turn.conversation.messages.length === 0
@@ -2366,6 +2462,8 @@ async function finishStep(state, io, deps) {
           : {}),
         ...(answer.fallback ? { provider: "deepseek", fallback: true } : {}),
         ...(state.succeeded.length > 0 ? { tools: state.succeeded } : {}),
+        // Which source answered, for the next turn's context.
+        ...(state.evidenceSummary ? { evidence: state.evidenceSummary } : {}),
         ...(state.failed.length > 0 ? { toolErrors: state.failed } : {}),
         ...(state.failed.length > 0
           ? { toolErrorDetails: state.toolsUsed.filter((tool) => tool.ok === false) }

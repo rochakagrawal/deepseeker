@@ -39,10 +39,21 @@ POST /v1/chat/stream
   Durable Object, one alarm per step
     prepare  attachments, memory, plan inputs
     route    classifier -> policy -> TurnPlan -> budget
-    gather   required evidence steps, then model tool rounds
+    gather   the steps the route asked for, then model tool rounds
     write    the writer streams inside the plan's budget
     finish   store, verify, record the trace
 ```
+
+The plan carries the evidence requirement; it does not pre-run a search the
+route did not ask for. The writer has the thread, the tools and the
+requirement, and decides where to look. If a checkable answer arrives with no
+source at all, one bounded correction runs (search, revise) before the answer
+is stored; if that is impossible, the footer says the answer was not checked.
+
+Each assistant message records which source answered it and what was looked up,
+and the next turn's context carries that note. A follow-up therefore stays with
+the mailbox it was read from instead of being reclassified as a fresh web
+question.
 
 Every turn writes one diagnostic row: route, plan, budget, every tool call, every
 search query and engine, every page read, each model call with model and

@@ -117,23 +117,33 @@ test("a layered architecture plans the architecture card", () => {
   assert.equal(verifyAnswer(plan, "```mermaid\nflowchart TD\n```").ok, true);
 });
 
-test("a reputation question plans a verification search", () => {
+test("a reputation question requires a check without pre-running one", () => {
+  // The requirement is the writer's instruction and the verifier's contract.
+  // The engine no longer searches before the writer, because a classifier's
+  // "this is checkable" is not the same as knowing where to look.
   const plan = planFor("Is gspeakers.com a reputable speaker bureau?");
-  const step = plan.steps.find((entry) => entry.why === "evidence");
-  assert.ok(step, "verification step missing");
-  assert.equal(step.tool, "research");
-  assert.equal(step.required, true);
+  assert.equal(plan.evidence.mode, "reputation");
+  assert.equal(plan.evidence.required, true);
+  assert.equal(plan.evidence.citationRequired, true);
+  assert.equal(plan.steps.some((entry) => entry.why === "evidence"), false);
 
   // An explanation still needs no external check.
   const https = planFor("explain how https works", settled("explain how https works"));
   assert.equal(https.steps.some((entry) => entry.why === "evidence"), false);
+  assert.equal(https.evidence.required, false);
 });
 
 test("a PDF request is a document, and routed research counts as verification", () => {
   const document = planFor("Make a one-page PDF of how HTTPS works");
   assert.equal(document.presentation.kind, "document");
 
-  const reputation = planFor("Is gspeakers.com a reputable speaker bureau?");
+  // When the route itself asks for research, the step it planned is the
+  // evidence step; the evidence layer only relabels it, never invents one.
+  const reputation = buildPlan({
+    intent: { intent: "lookup", proposed: "web", evidence: "verification", confidence: 0.9 },
+    routed: { tool: "research", args: { query: "gspeakers.com" }, audit: {} },
+    question: "Is gspeakers.com a reputable speaker bureau?",
+  });
   const step = reputation.steps.find((entry) => entry.tool === "research");
   assert.equal(step.why, "evidence");
 });
@@ -327,5 +337,7 @@ test("the plan may not add a web check the route decided against", () => {
   const { routed } = decide({ intent: trusting, question: claim });
   const checked = buildPlan({ intent: trusting, routed, question: claim });
   assert.equal(checked.evidence.mode, "verification");
-  assert.equal(checked.steps.some((step) => step.tool === "research"), true);
+  assert.equal(checked.evidence.required, true);
+  // Checkable is a requirement, not a search the engine runs for the writer.
+  assert.equal(checked.steps.some((step) => step.tool === "research"), false);
 });

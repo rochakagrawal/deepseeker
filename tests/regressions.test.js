@@ -59,30 +59,30 @@ test("a questionnaire is text, no brief and no search", async () => {
 
 test("three question marks are a question, not a form", () => {
   // A research prompt with three questions was answered as a form and skipped
-  // the search entirely.
+  // the search entirely. It is still a current-events question that must be
+  // checked — the writer is required to check, and the engine no longer runs
+  // the search for it.
   const intent = { intent: "answer", proposed: "none", visual: "none", evidence: "current", confidence: 0.9 };
   const plan = buildPlan({
     intent,
     routed: { tool: "none", audit: {} },
     question: "What changed in Basel IV? Who does it bind? When does it apply?",
   });
+  assert.equal(plan.intent, "answer");
   assert.equal(plan.evidence.required, true);
-  assert.ok(plan.steps.some((step) => step.tool === "research"));
+  assert.equal(plan.steps.length, 0);
 });
 
-test("a deep verdict buys more pages", () => {
-  const shallow = buildPlan({
-    intent: { intent: "answer", proposed: "none", evidence: "current", confidence: 0.9, effort: "standard" },
-    routed: { tool: "none", audit: {} },
-    question: "What are current deposit rates?",
-  });
-  const deep = buildPlan({
-    intent: { intent: "answer", proposed: "none", evidence: "current", confidence: 0.9, effort: "deep" },
-    routed: { tool: "none", audit: {} },
-    question: "What are current deposit rates?",
-  });
-  const pages = (plan) => plan.steps.find((step) => step.tool === "research")?.args?.pages || 0;
-  assert.ok(pages(deep) > pages(shallow));
+test("a deep verdict buys more pages", async () => {
+  const { decide } = await import("../src/lib/policy.js");
+  const intent = { intent: "lookup", proposed: "web", evidence: "current", confidence: 0.9 };
+  const question = "What are current deposit rates?";
+  const pagesOf = (deep) => {
+    const decided = decide({ intent, question, deep });
+    const plan = buildPlan({ intent, routed: decided.routed, question });
+    return plan.steps.find((step) => step.tool === "research")?.args?.pages || 0;
+  };
+  assert.ok(pagesOf(true) > pagesOf(false));
 });
 
 test("a self evident tool is not asked for citations", () => {
@@ -191,7 +191,9 @@ test("the classifier's sub-questions reach the research step", async () => {
   assert.equal(parsed.queries.length, 3);
   const plan = buildPlan({
     intent: parsed,
-    routed: { tool: "none", audit: {} },
+    // The route is what asks for research; the classifier's decomposition
+    // shapes that call rather than creating one.
+    routed: { tool: "research", args: { query: "snowflake vs databricks banking", pages: 2 }, audit: {} },
     question: "Compare Snowflake and Databricks for a bank risk platform.",
   });
   const step = plan.steps.find((entry) => entry.tool === "research");
@@ -239,19 +241,23 @@ test("a suggested diagram is not a required one", () => {
   assert.equal(verifyAnswer(plan, "Group functions are Finance, Risk, Compliance…").ok, true);
 });
 
-test("a public question may not use the owner's inbox", () => {
+test("tool availability is the user's switch, not the classifier's guess", () => {
+  // The owner's Gmail switch decides whether mail tools exist. A web-shaped
+  // question used to remove Gmail from the round, which is how a follow-up
+  // about an email became a web search. An unused tool costs nothing.
   const plan = buildPlan({
     intent: { intent: "lookup", proposed: "web", evidence: "current", confidence: 0.9 },
     routed: { tool: "research", audit: {} },
     question: "what is socgen group functions structure",
   });
-  assert.ok(plan.tools.deny.includes("gmail_search"));
-  const personal = buildPlan({
-    intent: { intent: "lookup", proposed: "gmail", evidence: "stable", confidence: 0.9 },
-    routed: { tool: "gmail_search", audit: {} },
-    question: "any unread emails from the vendor?",
+  assert.equal(plan.tools.deny.includes("gmail_search"), false);
+  // A trust check still cannot pull photographs: that is about evidence.
+  const trust = buildPlan({
+    intent: { intent: "lookup", proposed: "web", evidence: "reputation", confidence: 0.9 },
+    routed: { tool: "research", audit: {} },
+    question: "is gspeakers.com reputable?",
   });
-  assert.equal(personal.tools.deny.includes("gmail_search"), false);
+  assert.ok(trust.tools.deny.includes("image_search"));
 });
 
 test("the evidence brief tells the writer to prefer the newest source", async () => {
