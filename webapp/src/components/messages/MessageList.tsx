@@ -211,6 +211,14 @@ export const MessageList = ({
     }
     const onKeyboard = (event: Event) => {
       if (!(event as CustomEvent<{ open: boolean }>).detail?.open) return
+      // The keyboard opens for two fields: the composer at the bottom and the
+      // editor of an earlier message, which sits inside the conversation. When
+      // it is the editor, jumping to the composer scrolled the editor off the
+      // top of the screen — the bubble was replaced by a sliver of its border.
+      const active = document.activeElement
+      if (active instanceof HTMLElement && active.closest('[data-message-editor]')) {
+        return
+      }
       // 键盘弹出就是准备输入：贴在底部，别让新文字长在键盘后面。
       jumpToComposer('keyboard')
     }

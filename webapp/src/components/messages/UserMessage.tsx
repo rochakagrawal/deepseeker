@@ -1,6 +1,6 @@
 import { useTranslate } from '../../i18n/index.js'
 import clsx from 'clsx'
-import { memo, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useIsMobile } from '../../app/viewport.js'
 import { IconEditOutline16 } from '../base/icons.js'
 import { editMessage, retryUpload, stopReply } from '../../services/chat/store.js'
@@ -60,6 +60,24 @@ export const UserMessage = memo(function UserMessage({
     }
   }, [editing, draft])
 
+  // The editor replaces the bubble in place, above the answer. With the
+  // keyboard open the list is short, and focusing the textarea does not
+  // guarantee the editor is on screen; measure again after the keyboard
+  // settles and bring it into view.
+  useEffect(() => {
+    if (!editing) {
+      return
+    }
+    const timers = [60, 350, 750].map((delay) =>
+      setTimeout(() => {
+        textareaRef.current?.scrollIntoView({ block: 'center' })
+      }, delay)
+    )
+    return () => {
+      for (const timer of timers) clearTimeout(timer)
+    }
+  }, [editing])
+
   const sendEdit = () => {
     if (canSend && ensureApiKey() && editMessage(sessionId, message.id, draft.trim())) {
       stopReadAloud()
@@ -87,7 +105,7 @@ export const UserMessage = memo(function UserMessage({
         </div>
       ) : null}
       {editing ? (
-        <div className={styles.editor}>
+        <div className={styles.editor} data-message-editor>
           <textarea
             ref={textareaRef}
             className={styles.textarea}
