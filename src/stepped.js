@@ -300,13 +300,28 @@ function citationNoteFor(state) {
   ].join("\n");
 }
 
+const CARD_FENCE =
+  /```(timeline|flow|place|gallery|chart|mermaid|infographic|spec|flight|transit|map|hours|stat)\b[\s\S]*?```/g;
+
+/**
+ * A card is structured data, not prose: a marker inside it is printed raw.
+ * Citation beacons belong in sentences, so they are removed from card JSON.
+ */
+export function stripCitationsFromCards(text) {
+  return String(text || "").replace(CARD_FENCE, (block) =>
+    block.replace(/\[{1,2}\d{1,2}\]{1,2}(?:\([^)]*\))?/g, ""),
+  );
+}
+
 export function linkCitations(text, sources) {
   return String(text || "").replace(
     /\[\[(\d{1,2})\]\]|\[(\d{1,2})\](?!\()/g,
     (match, double, single) => {
       const number = double || single;
       const url = (sources || [])[Number(number) - 1];
-      return url ? `[${number}](${url})` : match;
+      // Brackets inside the label so the renderer can tell a citation from an
+      // ordinary link, and draw it small and raised.
+      return url ? `[[${number}]](${url})` : match;
     },
   );
 }
@@ -2327,8 +2342,9 @@ async function writeStep(state, io, deps) {
       }
     }
     answer.text = deps.withMapBlock(`${state.cardPrefix || ""}${answer.text}`, state.mapBlocks, state.flightBlocks, state.specBlocks, state.transitBlocks);
-    // [[2]] becomes [2](url): a number the reader can open.
-    const linked = linkCitations(answer.text, state.sources);
+    // [[2]] becomes a small linked [2]; a marker that leaked into a card is
+    // removed, because card JSON is printed, not parsed as prose.
+    const linked = stripCitationsFromCards(linkCitations(answer.text, state.sources));
     if (linked !== answer.text) {
       answer.text = linked;
       state.streamedText = linked;

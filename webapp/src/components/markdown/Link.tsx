@@ -39,6 +39,14 @@ export const Link = memo(function Link({
   // URL 解析失败时 href 为空，链接文字仍可显示。
   const href = sanitizeUrl(node.url)
 
+  // Inline citation: the engine writes the label as [n]. It is marked up
+  // small and raised so a number in a sentence reads as a note, not as a
+  // dropped digit.
+  const citation =
+    node.children.length === 1 &&
+    node.children[0].type === 'text' &&
+    /^\[\d{1,2}\]$/.test(node.children[0].value)
+
   // 引擎创建的文档链接（/media/*.pdf|docx|…）打开预览浮层而不是跳走。
   const previewable = href !== undefined && isPreviewableDocument(href)
 
@@ -48,6 +56,7 @@ export const Link = memo(function Link({
       title={node.title || undefined}
       target="_blank"
       rel="noreferrer"
+      className={citation ? 'ds-citation' : undefined}
       onClick={(event) => {
         if (!previewable) return
         event.preventDefault()

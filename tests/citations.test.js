@@ -13,7 +13,7 @@ test("an inline marker becomes a link to the source it names", () => {
   const answer = "Singapore's floor starts at 72.5% [1]. The EU applies it from 2025 [[2]].";
   assert.equal(
     linkCitations(answer, sources),
-    "Singapore's floor starts at 72.5% [1](https://www.mas.gov.sg/notice.pdf). The EU applies it from 2025 [2](https://www.bbc.com/news/story).",
+    "Singapore's floor starts at 72.5% [[1]](https://www.mas.gov.sg/notice.pdf). The EU applies it from 2025 [[2]](https://www.bbc.com/news/story).",
   );
 });
 
@@ -28,7 +28,7 @@ test("the writer is given numbered sources and asked for [n]", () => {
   const engine = readFileSync(new URL("../src/stepped.js", import.meta.url), "utf8");
   assert.match(engine, /FINAL FORMAT RULE/);
   assert.match(engine, /marker like \[2\]/);
-  assert.match(engine, /const linked = linkCitations\(answer\.text, state\.sources\)/);
+  assert.match(engine, /stripCitationsFromCards\(linkCitations\(answer\.text, state\.sources\)\)/);
   // The footer is numbered so the marker and the list agree.
   assert.match(engine, /\.map\(\(url, index\) => `\$\{index \+ 1\}\. \$\{url\}`\)/);
 });
@@ -40,4 +40,19 @@ test("a tool round's preamble is not merged into the answer", () => {
   assert.match(engine, /answer = \{ \.\.\.part, text: String\(part\.text \|\| ""\) \}/);
   const gap = engine.slice(engine.indexOf("const partStarted = Date.now();") - 700, engine.indexOf("const partStarted = Date.now();"));
   assert.match(gap, /io\.send\(\{ type: "reset" \}\)/);
+});
+
+test("a citation that leaked into a card is removed, not printed raw", async () => {
+  const { stripCitationsFromCards } = await import("../src/stepped.js");
+  const answer = [
+    "The UK starts later [[2]](https://x.test).",
+    "",
+    "```timeline {\"events\":[{\"date\":\"2027\",\"title\":\"UK starts [2](https://x.test)\"}]}```",
+    "",
+    "After 2030 both are at 72.5% [[1]](https://y.test).",
+  ].join("\n");
+  const cleaned = stripCitationsFromCards(answer);
+  assert.match(cleaned, /The UK starts later \[\[2\]\]\(https:\/\/x\.test\)/);
+  assert.doesNotMatch(cleaned.split("```")[1], /\[\[?2\]?\]/);
+  assert.match(cleaned, /72\.5% \[\[1\]\]/);
 });

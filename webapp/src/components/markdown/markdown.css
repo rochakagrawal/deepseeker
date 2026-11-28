@@ -1422,3 +1422,17 @@ mark.ds-hl[data-note='1'] {
     max-height: 260px;
   }
 }
+
+/* Inline citation: a small raised [n], so a figure is followed by a note and
+   not by a digit that looks like part of the sentence. */
+.ds-citation {
+  font-size: 0.72em;
+  vertical-align: super;
+  line-height: 0;
+  text-decoration: none;
+  padding: 0 1px;
+}
+
+.ds-citation:hover {
+  text-decoration: underline;
+}
