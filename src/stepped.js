@@ -1300,7 +1300,9 @@ async function gatherModel(state, io, deps) {
   // instead, the text is revealed progressively below.
   const result = await deps.callProvider({
     provider: turn.provider,
-    model: turn.modelForTurn,
+    // The round that may answer is the round that writes. A tool call is only
+    // a request; the engine still executes it.
+    model: turn.writerModel || turn.modelForTurn,
     messages: state.thread,
     systemPrompt: state.toolSystem,
     key: state.key,

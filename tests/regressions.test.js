@@ -317,3 +317,16 @@ test("a physical thing gets a photograph", () => {
   assert.equal(plan.presentation.kind, "photo");
   assert.ok(plan.steps.some((step) => step.tool === "image_search"));
 });
+
+test("a bare A to B is a route, not a model round", async () => {
+  // "Livia to changi" went to the model, which then called transit_route,
+  // costing a second model call before the answer.
+  const { decide } = await import("../src/lib/policy.js");
+  const decided = decide({
+    intent: { intent: "lookup", proposed: "transit", confidence: 0.9 },
+    question: "Livia to changi",
+  });
+  assert.equal(decided.routed.tool, "transit_route");
+  assert.equal(decided.routed.args.from, "Livia");
+  assert.equal(decided.routed.args.to, "changi");
+});

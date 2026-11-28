@@ -65,6 +65,9 @@ export function traceRoute(state, turn, routed, limits) {
   trace.at = state.startedAt || Date.now();
   trace.provider = turn?.provider || "";
   trace.model = turn?.modelForTurn || "";
+  // The writer can differ from the tool rounds; record both so an answer can
+  // be explained without guessing which one wrote it.
+  trace.writer = turn?.writerModel || turn?.modelForTurn || "";
   trace.mode = {
     reasoning: turn?.reasoningMode || "",
     effort: turn?.effortForTurn || "",

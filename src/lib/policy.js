@@ -255,9 +255,17 @@ function decideCore({ intent, question, context = [], deep = false } = {}) {
     // The classifier often names transit without extracting the two places.
     // The sentence usually has them, so read the pair rather than handing the
     // turn to a model that then forgets to call the planner.
+    // "Livia to changi" has no "from" and no verb. It is still a route: the
+    // classifier said so. A question ("Which MRT line goes to the airport?")
+    // is not a pair, so that shape is excluded.
+    const bare = !/[?]/.test(text) &&
+      !/^\s*(which|what|how|where|when|who|why|is|are|can|should|do|does|will)\b/i.test(text)
+      ? /^\s*(.{2,60}?)\s+to\s+(.{2,60}?)\s*$/i.exec(text)
+      : null;
     const pair =
       /\bfrom\s+(.+?)\s+to\s+(.+?)(?:\s+by\s+[\w ]+)?(?:[?.!]|$)/i.exec(text) ||
-      /\bbetween\s+(.+?)\s+and\s+(.+?)(?:\s+by\s+[\w ]+)?(?:[?.!]|$)/i.exec(text);
+      /\bbetween\s+(.+?)\s+and\s+(.+?)(?:\s+by\s+[\w ]+)?(?:[?.!]|$)/i.exec(text) ||
+      bare;
     const from = String(intent.entities?.from || pair?.[1]?.trim() || "");
     const to = String(intent.entities?.to || pair?.[2]?.trim() || "");
     if (!from || !to) {
