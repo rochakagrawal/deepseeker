@@ -166,15 +166,14 @@ test("the sidebar button works inside the floating panel", async () => {
   assert.match(source, /__dsFloat/);
 });
 
-test("thinking closes when the answer starts", async () => {
+test("thinking starts collapsed and is not reopened by a new turn", async () => {
   const { readFileSync } = await import("node:fs");
   const source = readFileSync(
     new URL("../webapp/src/components/messages/ReplyArea.tsx", import.meta.url),
     "utf8",
   );
-  // The panel used to start open and stay open under the finished answer.
-  assert.match(source, /useState\(titleActive\)/);
-  assert.match(source, /if \(wasActive\.current && !titleActive\) setOpen\(false\)/);
+  assert.match(source, /const \[open, setOpen\] = useState\(false\)/);
+  assert.doesNotMatch(source, /setOpen\(true\)/);
 });
 
 test("the classifier's sub-questions reach the research step", async () => {
@@ -329,4 +328,16 @@ test("a bare A to B is a route, not a model round", async () => {
   assert.equal(decided.routed.tool, "transit_route");
   assert.equal(decided.routed.args.from, "Livia");
   assert.equal(decided.routed.args.to, "changi");
+});
+
+test("the thinking text is collapsed until the reader expands it", async () => {
+  const { readFileSync } = await import("node:fs");
+  const list = readFileSync(
+    new URL("../webapp/src/components/messages/ReplyArea.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(list, /const \[open, setOpen\] = useState\(false\)/);
+  assert.doesNotMatch(list, /useState\(titleActive\)/);
+  // Evidence rows stay visible; only the reasoning text hides.
+  assert.match(list, /step\.type === 'thinking' && title && !open \? null :/);
 });

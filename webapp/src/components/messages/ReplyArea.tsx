@@ -1,6 +1,6 @@
 import { useTranslate } from '../../i18n/index.js'
 import clsx from 'clsx'
-import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
+import { memo, useEffect, useState, type ReactNode } from 'react'
 import {
   IconBrowseOutline16,
   IconBrowseWarningOutline16,
@@ -66,16 +66,9 @@ export const ReplyArea = memo(function ReplyArea({
 }) {
   useTranslate()
   const titleActive = streaming && !hasResponse
-  // Thinking is open while the model is working and closes the moment the
-  // answer starts. The reader can reopen it; it never sits open underneath a
-  // finished answer.
-  const [open, setOpen] = useState(titleActive)
-  const wasActive = useRef(titleActive)
-  useEffect(() => {
-    if (wasActive.current && !titleActive) setOpen(false)
-    if (!wasActive.current && titleActive) setOpen(true)
-    wasActive.current = titleActive
-  }, [titleActive])
+  // Collapsed by default, while it is thinking and after. The header is the
+  // only thing on screen; expanding is the reader's choice.
+  const [open, setOpen] = useState(false)
   useTicker(titleActive, 1000)
   if (view.steps.length === 0 && !(message.thinking && streaming)) {
     return null
@@ -95,9 +88,11 @@ export const ReplyArea = memo(function ReplyArea({
           {open ? <IconChevronDownOutline14 /> : <IconChevronRightOutline14 />}
         </div>
       ) : null}
-      {open || !title ? (
-        <div className={styles.steps}>
-          {view.steps.map((step, index) => (
+      <div className={styles.steps}>
+        {view.steps.map((step, index) =>
+          // Only the reasoning text hides behind the toggle. Search rows, page
+          // reads and tool steps are evidence and stay visible.
+          step.type === 'thinking' && title && !open ? null : (
             <StepItem
               key={stepKey(step, index)}
               step={step}
@@ -106,9 +101,9 @@ export const ReplyArea = memo(function ReplyArea({
               streaming={streaming}
               isLast={index === view.steps.length - 1}
             />
-          ))}
-        </div>
-      ) : null}
+          )
+        )}
+      </div>
     </div>
   )
 })
