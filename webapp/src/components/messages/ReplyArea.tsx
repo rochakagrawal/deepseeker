@@ -74,7 +74,10 @@ export const ReplyArea = memo(function ReplyArea({
     return null
   }
   // 未记录请求开关时，按是否有思考内容显示标题。
-  const thinking = message.thinking ?? view.steps.some((step) => step.type === 'thinking')
+  // A step can exist even when the turn's thinking switch was off: the model
+  // emitted reasoning anyway. Keying the header on the flag alone left the
+  // reasoning with no header to collapse behind, so it rendered in full.
+  const thinking = message.thinking === true || view.steps.some((step) => step.type === 'thinking')
   const title = thinking ? getAreaTitle(view, streaming, Date.now(), hasResponse) : null
   const stopped = !streaming && !hasResponse
   return (
