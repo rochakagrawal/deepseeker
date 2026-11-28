@@ -1,8 +1,14 @@
 import { useTranslate } from '../../i18n/index.js'
 import clsx from 'clsx'
-import { memo } from 'react'
+import { memo, useState } from 'react'
 import { IconRefreshOutline16, IconWarningOutline16 } from '../base/icons.js'
 import { describeReply } from '../../services/chat/describe.js'
+import {
+  WRITER_MODELS,
+  setResearchModel,
+  setWriterModel,
+  useSettings,
+} from '../../services/settings.js'
 import { canContinueReply } from '../../services/chat/reply.js'
 import { continueReply, regenerateReply } from '../../services/chat/store.js'
 import { stopReadAloud } from '../../services/speech/readAloud.js'
@@ -27,6 +33,79 @@ import styles from './AssistantMessage.module.css'
 
 const TOP_UP_URL = 'https://platform.deepseek.com/top_up'
 
+/**
+ * Retry with a choice.
+ *
+ * The plain refresh always used the saved settings, so comparing two models
+ * meant a trip to Settings and back for every attempt. This is the same retry
+ * with the two choices in front of it: which model researches, which writes.
+ */
+const RetryMenu = ({
+  onRetry,
+  onClose,
+}: {
+  onRetry: () => void
+  onClose: () => void
+}) => {
+  const t = useTranslate()
+  const savedResearch = useSettings((state) => state.researchModel)
+  const savedWriter = useSettings((state) => state.writerModel)
+  const [research, setResearch] = useState(savedResearch)
+  const [writer, setWriter] = useState(savedWriter)
+  const options = WRITER_MODELS.filter((entry) => entry.id !== 'deepseek-v4-pro')
+  return (
+    <div className={styles.retryMenu} data-copy-strip>
+      <div className={styles.retryGroup}>
+        <span className={styles.retryTitle}>{t('researchModelTitle')}</span>
+        <div className={styles.retryOptions}>
+          {options.map((entry) => (
+            <button
+              key={entry.id || 'default'}
+              type="button"
+              className={clsx(styles.retryOption, research === entry.id && styles.retryOptionOn)}
+              onClick={() => setResearch(entry.id)}
+            >
+              {entry.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className={styles.retryGroup}>
+        <span className={styles.retryTitle}>{t('writerModelTitle')}</span>
+        <div className={styles.retryOptions}>
+          {options.map((entry) => (
+            <button
+              key={entry.id || 'default'}
+              type="button"
+              className={clsx(styles.retryOption, writer === entry.id && styles.retryOptionOn)}
+              onClick={() => setWriter(entry.id)}
+            >
+              {entry.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className={styles.retryActions}>
+        <Button variant="outlined" size="s" onClick={onClose}>
+          {t('cancel')}
+        </Button>
+        <Button
+          variant="primary"
+          size="s"
+          onClick={() => {
+            setResearchModel(research)
+            setWriterModel(writer)
+            onClose()
+            onRetry()
+          }}
+        >
+          {t('regenerate')}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
 export const AssistantMessage = memo(function AssistantMessage({
   sessionId,
   message,
@@ -45,6 +124,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   onSelectVersion: SelectMessageVersion
 }) {
   const t = useTranslate()
+  const [retryOpen, setRetryOpen] = useState(false)
   // 富文本复制的取材范围：整条回答的已渲染节点（复制时剥掉应用控件与样式）
   const messageRef = useRef<HTMLDivElement>(null)
   const view = useReplyView(message, streaming)
@@ -169,9 +249,15 @@ export const AssistantMessage = memo(function AssistantMessage({
               disabled={busy || refused}
               onClick={() => {
                 stopReadAloud()
-                regenerateReply(sessionId, message.id)
+                setRetryOpen((value) => !value)
               }}
             />
+            {retryOpen ? (
+              <RetryMenu
+                onClose={() => setRetryOpen(false)}
+                onRetry={() => regenerateReply(sessionId, message.id)}
+              />
+            ) : null}
           </div>
           {isLast && canContinueReply(message) ? (
             <Button

@@ -1600,6 +1600,13 @@ async function prepareTurn(request, env, owner = "") {
       writerModel = requestedWriter;
     }
   }
+  // Research is the tool rounds: which queries to ask, which pages to open.
+  // Routing is untouched and stays on the free classifier.
+  const requestedResearch = typeof body.researchModel === "string" ? body.researchModel.trim() : "";
+  const researchModel =
+    provider === "opencode-go" && WRITER_MODELS.has(requestedResearch) && requestedResearch !== "deepseek-v4-pro"
+      ? requestedResearch
+      : modelForTurn;
   // A retired id in a stored conversation maps to the provider default.
   if (/^deepseek-v4-pro$/i.test(modelForTurn)) modelForTurn = defaultModel(env, provider);
 
@@ -1663,7 +1670,7 @@ async function prepareTurn(request, env, owner = "") {
     }
   }
 
-  return { body, provider, key, groups, tools, useTools, webProvider, toolChoice, generatedImageUrl, imageGenError, conversation, reasoningEffort, effortForTurn, systemText, context, modelForTurn, writerModel, question, questionContent, visionUsed, resolved, memory, reference, fastRequested, deepResearch, forceSearch, unreadableAttachment: attachmentUnreadable, plan, reasoningMode };
+  return { body, provider, key, groups, tools, useTools, webProvider, toolChoice, generatedImageUrl, imageGenError, conversation, reasoningEffort, effortForTurn, systemText, context, modelForTurn, writerModel, researchModel, question, questionContent, visionUsed, resolved, memory, reference, fastRequested, deepResearch, forceSearch, unreadableAttachment: attachmentUnreadable, plan, reasoningMode };
 }
 
 async function chat(request, env, owner = "") {
@@ -3918,6 +3925,26 @@ export default {
       }
       const rows = await env.DB.prepare("SELECT * FROM watches ORDER BY created_at DESC LIMIT 10").all();
       return json({ watches: rows.results || [], alarm });
+    }
+
+    // Clear cached research packets. Comparing two research models on the same
+    // question is meaningless while the second run reads the first one's cache.
+    if (url.pathname === "/v1/debug/cache/purge" && request.method === "POST") {
+      if (!who.admin) return json({ error: "owner only" }, 403);
+      const prefix = url.searchParams.get("prefix") || "cache/research/";
+      let removed = 0;
+      let cursor;
+      try {
+        do {
+          const listed = await env.MEDIA.list({ prefix, cursor });
+          await Promise.all((listed.objects || []).map((object) => env.MEDIA.delete(object.key)));
+          removed += (listed.objects || []).length;
+          cursor = listed.truncated ? listed.cursor : undefined;
+        } while (cursor);
+        return json({ removed, prefix });
+      } catch (error) {
+        return json({ error: error instanceof Error ? error.message : String(error) }, 500);
+      }
     }
 
     // Does the browser binding work, and what does it see? Owner only, and it

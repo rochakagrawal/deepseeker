@@ -68,6 +68,7 @@ export function traceRoute(state, turn, routed, limits) {
   // The writer can differ from the tool rounds; record both so an answer can
   // be explained without guessing which one wrote it.
   trace.writer = turn?.writerModel || turn?.modelForTurn || "";
+  trace.research = turn?.researchModel || turn?.modelForTurn || "";
   trace.mode = {
     reasoning: turn?.reasoningMode || "",
     effort: turn?.effortForTurn || "",

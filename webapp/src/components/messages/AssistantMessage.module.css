@@ -172,3 +172,53 @@
     transform: scale(1);
   }
 }
+
+/* Retry with a model choice: two rows, then run. */
+.retryMenu {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--ds-surface, #fff);
+  border: 1px solid var(--ds-border, rgba(0, 0, 0, 0.1));
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  position: absolute;
+  bottom: 44px;
+  left: 0;
+  z-index: 20;
+  min-width: 320px;
+}
+.retryGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.retryTitle {
+  font-size: 11px;
+  opacity: 0.7;
+}
+.retryOptions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.retryOption {
+  border: 1px solid var(--ds-border, rgba(0, 0, 0, 0.12));
+  background: transparent;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+  cursor: pointer;
+  color: inherit;
+}
+.retryOptionOn {
+  border-color: var(--ds-accent, #b4552d);
+  color: var(--ds-accent, #b4552d);
+  font-weight: 600;
+}
+.retryActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

@@ -7,6 +7,7 @@ import {
   REASONING_MODES,
   WRITER_MODELS,
   setReasoningMode,
+  setResearchModel,
   setWriterModel,
   setReference,
   setReadScale,
@@ -134,6 +135,7 @@ const SettingsContent = () => {
               <VoiceLanguageSetting />
               <ProviderSetting />
               <ReasoningSetting />
+              <ResearchSetting />
               <WriterSetting />
               <LocationSetting />
               <NotificationsSetting />
@@ -563,6 +565,38 @@ const WriterSetting = () => {
               size="m"
               className={styles.writerModelButton}
               onClick={() => setWriterModel(entry.id)}
+            >
+              <span className={styles.writerModelName}>{entry.label}</span>
+              <span className={styles.writerModelNote}>{entry.note}</span>
+            </Button>
+          ))}
+        </div>
+      }
+    />
+  )
+}
+
+/**
+ * The model for tool rounds: which queries to ask, which pages to open.
+ * Routing stays on the free classifier; this only changes the work.
+ */
+const ResearchSetting = () => {
+  const t = useTranslate()
+  const researchModel = useSettings((state) => state.researchModel)
+  return (
+    <SettingCell
+      label={t('researchModelTitle')}
+      status={null}
+      description={t('researchModelHint')}
+      action={
+        <div className={styles.writerModels}>
+          {WRITER_MODELS.filter((entry) => entry.id !== 'deepseek-v4-pro').map((entry) => (
+            <Button
+              key={entry.id || 'default'}
+              variant={researchModel === entry.id ? 'primary' : 'outlined'}
+              size="m"
+              className={styles.writerModelButton}
+              onClick={() => setResearchModel(entry.id)}
             >
               <span className={styles.writerModelName}>{entry.label}</span>
               <span className={styles.writerModelNote}>{entry.note}</span>

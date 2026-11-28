@@ -86,6 +86,7 @@ export type AssistantMessage = MessageBranch & {
   /** 推理档位：auto / low / high / max（Deep Think 芯片） */
   reasoningMode?: 'auto' | 'low' | 'high' | 'max'
   writerModel?: string
+  researchModel?: string
   /** Deep Think 开关（Auto 档下等于 high + 更大预算） */
   deepThink?: boolean
   /** 请求时是否声明 deepseek_web_search；关闭时仍声明 deepseek_read_url */

@@ -195,6 +195,7 @@ export function packTurn(turn) {
     context: turn.context,
     modelForTurn: turn.modelForTurn,
     writerModel: turn.writerModel || turn.modelForTurn,
+    researchModel: turn.researchModel || turn.modelForTurn,
     question: turn.question,
     questionContent: turn.questionContent,
     visionUsed: turn.visionUsed,
@@ -1300,9 +1301,8 @@ async function gatherModel(state, io, deps) {
   // instead, the text is revealed progressively below.
   const result = await deps.callProvider({
     provider: turn.provider,
-    // The round that may answer is the round that writes. A tool call is only
-    // a request; the engine still executes it.
-    model: turn.writerModel || turn.modelForTurn,
+    // Tool rounds use the research model; the final prose uses the writer.
+    model: turn.researchModel || turn.modelForTurn,
     messages: state.thread,
     systemPrompt: state.toolSystem,
     key: state.key,

@@ -81,6 +81,7 @@ type Settings = {
   /** 推理档位（Deep Think 芯片）：auto 只在有工具证据时思考，其余固定档 */
   reasoningMode: ReasoningMode
   writerModel: string
+  researchModel: string
   /** Deep Think 开关：Auto 档下打开即为 high，并换取更大的检索预算 */
   deepThink: boolean
   search: boolean
@@ -116,6 +117,7 @@ const KEYS = {
   thinking: 'chat-demo:thinking',
   reasoningMode: 'chat-demo:reasoning',
   writerModel: 'chat-demo:writerModel',
+  researchModel: 'chat-demo:researchModel',
   deepThink: 'chat-demo:deep-think',
   search: 'chat-demo:search',
   fast: 'chat-demo:fast',
@@ -237,6 +239,7 @@ export const useSettings = create<Settings>(() => ({
   // 旧版本只存了布尔值：开着的 Deep Think 迁移成 low + 开关打开。
   reasoningMode: initialReasoningMode(),
   writerModel: read(KEYS.writerModel) ?? '',
+  researchModel: read(KEYS.researchModel) ?? '',
   deepThink: initialDeepThink(),
   search: read(KEYS.search) === 'true',
   fast: read(KEYS.fast) === 'true',
@@ -384,4 +387,9 @@ export const setSiderWidth = (width: number) => {
 export const setWriterModel = (value: string) => {
   write(KEYS.writerModel, value)
   useSettings.setState({ writerModel: value })
+}
+
+export const setResearchModel = (value: string) => {
+  write(KEYS.researchModel, value)
+  useSettings.setState({ researchModel: value })
 }
