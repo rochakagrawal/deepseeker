@@ -111,6 +111,25 @@ export const useMobileViewport = (enabled: boolean) => {
       update()
       scheduleFrame()
     }
+    /**
+     * The keyboard is gone but the reading is not.
+     *
+     * iOS sometimes dismisses the keyboard without a visualViewport resize —
+     * tapping outside, or a Focus change it handles itself. The frame then stays
+     * at the keyboard's height: the composer sits halfway up the screen and the
+     * bottom half is empty black. If no input has focus and the viewport is
+     * still short, put the last good height back.
+     */
+    const restoreIfStale = () => {
+      const active = document.activeElement
+      const focused = active instanceof HTMLElement && active.matches(inputSelector)
+      const viewH = (viewport?.height ?? window.innerHeight) / (viewport?.scale || 1)
+      if (focused || viewH >= fullHeight - 120) return
+      frame.style.setProperty('--app-viewport-height', `${fullHeight}px`)
+      frame.style.setProperty('--app-viewport-top', '0px')
+      document.body.classList.remove('keyboard-open')
+      window.dispatchEvent(new CustomEvent('ds:keyboard', { detail: { open: false } }))
+    }
     const onFocusIn = (event: FocusEvent) => {
       if (!(event.target instanceof Element) || !event.target.matches(inputSelector)) {
         return
@@ -141,7 +160,15 @@ export const useMobileViewport = (enabled: boolean) => {
     window.addEventListener('resize', schedule)
     document.addEventListener('focusin', onFocusIn)
     // 等点击和焦点切换完成，避免按钮移动、或切换输入框时短暂恢复全高。
-    document.addEventListener('focusout', scheduleFrame)
+    const onFocusOut = () => {
+      scheduleFrame()
+      timers.push(setTimeout(restoreIfStale, 450))
+    }
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') schedule()
+    }
+    document.addEventListener('focusout', onFocusOut)
+    document.addEventListener('visibilitychange', onVisible)
     return () => {
       cancelAnimationFrame(animationFrame)
       for (const timer of timers) clearTimeout(timer)
@@ -149,7 +176,8 @@ export const useMobileViewport = (enabled: boolean) => {
       viewport?.removeEventListener('scroll', schedule)
       window.removeEventListener('resize', schedule)
       document.removeEventListener('focusin', onFocusIn)
-      document.removeEventListener('focusout', scheduleFrame)
+      document.removeEventListener('focusout', onFocusOut)
+      document.removeEventListener('visibilitychange', onVisible)
       reset()
     }
   }, [enabled])
