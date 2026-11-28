@@ -34,7 +34,13 @@ for row in rows:
     plan = trace.get("plan") or {}
     route = trace.get("route") or {}
     events = trace.get("events") or []
-    searches = sum(1 for e in events if e.get("kind") == "search")
+    # Count research CALLS, not the queries inside one: a decomposed
+    # question legitimately runs several searches in one call.
+    searches = sum(
+        1
+        for e in events
+        if e.get("kind") == "tool" and e.get("name") in ("research", "web_search")
+    )
     failed_tools = [e.get("name") for e in events if e.get("kind") == "tool" and e.get("ok") is False]
     failed_models = [e.get("model") for e in events if e.get("kind") == "model" and e.get("failed")]
     reasons = []
@@ -45,7 +51,7 @@ for row in rows:
     if needed and not outcome.get("sources"):
         reasons.append("evidence required, no sources")
     if searches > 2:
-        reasons.append(f"{searches} searches")
+        reasons.append(f"{searches} research calls")
     if route.get("classifier") == "fallback":
         reasons.append("classifier fell back")
     if (outcome.get("claims") or {}).get("unsupported"):
