@@ -66,10 +66,19 @@ export function heuristicIntent(question) {
   // Exact arithmetic goes to the calculator, not to mental maths: "17% of 240"
   // was answered directly and happened to be right, but the model can be wrong
   // on a decimal and the calculator cannot.
-  const yearRange = /\b(?:19|20)\d{2}\s*[-–]\s*(?:19|20)\d{2}\b/.test(text);
+  //
+  // A link is a source to read, not an expression: a date in a URL slug
+  // ("...-november-28-2026/...") used to read as "28 - 2026" and sent a news
+  // question to Wolfram with the whole message as the query.
+  const withoutLinks = text.replace(/https?:\/\/\S+/gi, " ");
+  const yearRange = /\b(?:19|20)\d{2}\s*[-–]\s*(?:19|20)\d{2}\b/.test(withoutLinks);
+  // A hyphen between digits with no spaces is a date, range, phone or id, not
+  // subtraction. Only a spaced hyphen is arithmetic.
   if (
     !yearRange &&
-    /\b\d+(?:\.\d+)?\s*(?:%|percent)\s+of\s+\d+\b|\b\d+\s*[+\-*/^]\s*\d+\b/i.test(text)
+    /\b\d+(?:\.\d+)?\s*(?:%|percent)\s+of\s+\d+\b|\b\d+\s*[+*/^]\s*\d+\b|\b\d+\s+-\s+\d+\b/i.test(
+      withoutLinks,
+    )
   ) {
     return result("lookup", "calculation", "math", {}, { confidence: 0.9 });
   }

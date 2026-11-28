@@ -16,6 +16,16 @@ const route = (text) => heuristicIntent(text);
 test("the heuristic does not invent tools from loose patterns", () => {
   // "2022-2024" is a range, not arithmetic.
   assert.notEqual(route("Compare the 2022-2024 revenue")?.proposed, "math");
+  // A date in a source link is not subtraction: this routed a news question to
+  // Wolfram with the entire question as the query.
+  assert.notEqual(
+    route(
+      "What is the context of the Deepam row?\n\nSource link: https://www.thehindu.com/news/national/thiruparankundram-deepam-issue-live-updates-november-28-2026/article71753437.ece/amp/",
+    )?.proposed,
+    "math",
+  );
+  // Real subtraction still reaches the calculator.
+  assert.equal(route("What is 240 - 17?")?.proposed, "math");
   // "price of HDB flats" is not a quote for HDB.
   assert.notEqual(route("What is the price of HDB flats?")?.proposed, "market");
   // "AI market outlook" is not a photograph.
