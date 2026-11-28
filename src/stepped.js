@@ -2184,15 +2184,11 @@ async function writeStep(state, io, deps) {
 
     // Unsupported figures are user-visible, not only audit data. The note is
     // short and disappears from a copy like the rest of the chrome.
-    if (
-      state.plan?.evidence?.required &&
-      (state.claimAudit?.unsupported?.length || 0) > 0
-    ) {
-      const note = deps.claimNote ? deps.claimNote(state.claimAudit.unsupported) : "";
-      answer.text += note;
-      io.send({ type: "reset" });
-      io.send({ type: "delta", text: answer.text });
-    }
+    // The unsupported figures are recorded, not printed. A note in the answer
+    // body ("2 figures could not be found: 1.48, 3.4") is copied into whatever
+    // the reader pastes, and it tells them nothing they can act on. The audit
+    // lives in the trace; the answer stays the answer.
+    // `state.claimAudit.unsupported` is what `trace.sh` reports.
 
     // Semantic claim verification, only where a wrong claim is costly and only
     // when evidence was required. It never rewrites the answer; a contradiction

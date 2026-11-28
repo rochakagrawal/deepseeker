@@ -368,3 +368,11 @@ test("a finished answer is scrolled into view on desktop", async () => {
   assert.match(list, /const toAnswer = answerTop !== null && !userScrolledRef\.current/);
   assert.doesNotMatch(list, /answerVisible/);
 });
+
+test("an unverified figure is recorded, not printed in the answer", async () => {
+  const { readFileSync } = await import("node:fs");
+  const engine = readFileSync(new URL("../src/stepped.js", import.meta.url), "utf8");
+  assert.doesNotMatch(engine, /deps\.claimNote/);
+  // The audit is still computed and reaches the trace.
+  assert.match(engine, /state\.claimAudit = deps\.checkClaims/);
+});
