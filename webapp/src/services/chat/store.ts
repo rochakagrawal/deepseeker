@@ -271,7 +271,7 @@ export const bindChatPersistence = () => {
 
 /** 按当前开关创建回复：深度思考对应 thinking，智能搜索控制 deepseek_web_search。 */
 const createReply = (): AssistantMessage => {
-  const { thinking, reasoningMode, deepThink, search, fast, reference, provider } = useSettings.getState()
+  const { thinking, reasoningMode, deepThink, search, fast, reference, provider, writerModel } = useSettings.getState()
   return {
     id: createId(),
     role: 'assistant',
@@ -279,6 +279,7 @@ const createReply = (): AssistantMessage => {
     model: MODEL,
     thinking,
     reasoningMode,
+    writerModel,
     deepThink,
     search,
     fast,
@@ -1151,6 +1152,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
             messages,
             thinking: { type: initial.thinking ? 'enabled' : 'disabled' },
             ...(initial.reasoningMode ? { reasoning_mode: initial.reasoningMode } : {}),
+            ...(initial.writerModel ? { writer_model: initial.writerModel } : {}),
             ...(initial.deepThink ? { deep_think: true } : {}),
             ...(initial.fast ? { fast_mode: true } : {}),
             ...(initial.reference ? { reference_history: true } : {}),

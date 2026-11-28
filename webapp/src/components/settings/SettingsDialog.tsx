@@ -5,7 +5,9 @@ import { syncNow } from '../../services/chat/dsSync.js'
 import {
   REASONING_LABEL_KEYS,
   REASONING_MODES,
+  WRITER_MODELS,
   setReasoningMode,
+  setWriterModel,
   setReference,
   setReadScale,
   type ReadScaleKey,
@@ -132,6 +134,7 @@ const SettingsContent = () => {
               <VoiceLanguageSetting />
               <ProviderSetting />
               <ReasoningSetting />
+              <WriterSetting />
               <LocationSetting />
               <NotificationsSetting />
               <InstallSetting />
@@ -531,6 +534,38 @@ const ReasoningSetting = () => {
               onClick={() => setReasoningMode(value)}
             >
               {t(REASONING_LABEL_KEYS[value])}
+            </Button>
+          ))}
+        </div>
+      }
+    />
+  )
+}
+
+/**
+ * Which model writes the answer. Tool rounds stay on the provider default, so
+ * a heavier writer does not also slow every lookup. Prices are per 1M tokens.
+ */
+const WriterSetting = () => {
+  const t = useTranslate()
+  const writerModel = useSettings((state) => state.writerModel)
+  return (
+    <SettingCell
+      label={t('writerModelTitle')}
+      status={null}
+      description={t('writerModelHint')}
+      action={
+        <div className={styles.writerModels}>
+          {WRITER_MODELS.map((entry) => (
+            <Button
+              key={entry.id || 'default'}
+              variant={writerModel === entry.id ? 'primary' : 'outlined'}
+              size="m"
+              className={styles.writerModelButton}
+              onClick={() => setWriterModel(entry.id)}
+            >
+              <span className={styles.writerModelName}>{entry.label}</span>
+              <span className={styles.writerModelNote}>{entry.note}</span>
             </Button>
           ))}
         </div>

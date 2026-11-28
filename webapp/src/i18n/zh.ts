@@ -162,6 +162,8 @@ export const zh = {
   reasoningOffTooltip: '深度思考已关——点击后回答前会思考',
   reasoningSettingTitle: '思考档位',
   reasoningSettingHint: '只在 Deep Think 打开时生效：自动=High，低/高/最高=固定档位。',
+  writerModelTitle: '写答案的模型',
+  writerModelHint: '只影响写答案的模型；检索与工具调用仍走默认的快速模型，所以换更强的模型不会拖慢每一步。价格按每百万 token 计（输入 / 输出）。',
   reasoningDirectBadge: '直连',
   reasoningDirectOn: 'DeepSeek 直连 · 深度思考已开——回答前会思考',
   reasoningDirectOff: 'DeepSeek 直连 · 深度思考已关——不思考，直接回答',

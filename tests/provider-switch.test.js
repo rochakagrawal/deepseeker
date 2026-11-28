@@ -18,6 +18,6 @@ test("the composer has a provider switch, not only Settings", () => {
   assert.match(en, /providerSwitchHint:/);
   // The setting is what the request reads when a new reply is created.
   const store = readFileSync(new URL("../webapp/src/services/chat/store.ts", import.meta.url), "utf8");
-  assert.match(store, /const \{ thinking, reasoningMode, deepThink, search, fast, reference, provider \} = useSettings\.getState\(\)/);
+  assert.match(store, /const \{ thinking, reasoningMode, deepThink, search, fast, reference, provider(?:, writerModel)? \} = useSettings\.getState\(\)/);
   assert.match(store, /provider,/);
 });

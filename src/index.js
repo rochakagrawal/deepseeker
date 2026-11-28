@@ -37,7 +37,7 @@ import { MEMORY_PRIVACY_NOTE, PERSONAL_DATA_NOTE } from "./lib/personalData.js";
 import { deriveFrom, derivationNote } from "./lib/derive.js";
 import { flightDateFor, flightFollowUp, flightIntent, lastFlightNumber } from "./lib/flightDate.js";
 import { chooseIntent, intentPrompt } from "./lib/intent.js";
-import { GEMINI_MODELS, GROQ_MODELS } from "./lib/models.js";
+import { GEMINI_MODELS, GROQ_MODELS, WRITER_MODEL_IDS } from "./lib/models.js";
 import { decide } from "./lib/policy.js";
 import { buildPlan, verifyAnswer } from "./lib/plan.js";
 import { ACTION_TOOLS, TOOLKIT } from "./lib/capabilities.js";
@@ -1587,9 +1587,20 @@ async function prepareTurn(request, env, owner = "") {
         ? defaultModel(env, provider)
         : conversation.model || defaultModel(env, provider);
 
-  // Pro is retired: the owner wants Flash only. A client or a stored
-  // conversation that still names it is mapped to the provider's default here,
-  // so the id can never reach a provider call.
+  // The writer may be chosen separately from the tool rounds. Only ids this
+  // deployment actually serves are accepted; anything else falls back to the
+  // provider default, so a stale setting cannot break a turn.
+  const WRITER_MODELS = new Set(WRITER_MODEL_IDS);
+  const requestedWriter = typeof body.writerModel === "string" ? body.writerModel.trim() : "";
+  let writerModel = modelForTurn;
+  if (provider === "opencode-go" && WRITER_MODELS.has(requestedWriter)) {
+    // Pro is text only: an image turn keeps the vision default.
+    const textOnly = requestedWriter === "deepseek-v4-pro";
+    if (!(textOnly && Array.isArray(body.images) && body.images.length > 0)) {
+      writerModel = requestedWriter;
+    }
+  }
+  // A retired id in a stored conversation maps to the provider default.
   if (/^deepseek-v4-pro$/i.test(modelForTurn)) modelForTurn = defaultModel(env, provider);
 
   const images = Array.isArray(body.images) ? body.images.filter((item) => typeof item === "string") : [];
@@ -1652,7 +1663,7 @@ async function prepareTurn(request, env, owner = "") {
     }
   }
 
-  return { body, provider, key, groups, tools, useTools, webProvider, toolChoice, generatedImageUrl, imageGenError, conversation, reasoningEffort, effortForTurn, systemText, context, modelForTurn, question, questionContent, visionUsed, resolved, memory, reference, fastRequested, deepResearch, forceSearch, unreadableAttachment: attachmentUnreadable, plan, reasoningMode };
+  return { body, provider, key, groups, tools, useTools, webProvider, toolChoice, generatedImageUrl, imageGenError, conversation, reasoningEffort, effortForTurn, systemText, context, modelForTurn, writerModel, question, questionContent, visionUsed, resolved, memory, reference, fastRequested, deepResearch, forceSearch, unreadableAttachment: attachmentUnreadable, plan, reasoningMode };
 }
 
 async function chat(request, env, owner = "") {

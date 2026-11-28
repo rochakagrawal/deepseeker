@@ -345,10 +345,14 @@ export function stripInstructionEcho(text) {
   return kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
+
+import { MODEL_LABELS } from "./models.js";
+
 /** "deepseek-v4.1-flash" -> "DeepSeek V4.1 Flash"; other ids stay as they are. */
 export function prettyModel(model) {
   const raw = String(model || "").trim();
   if (!raw) return "";
+  if (MODEL_LABELS[raw]) return MODEL_LABELS[raw];
   if (!/^deepseek/i.test(raw)) return raw;
   return raw
     .replace(/^deepseek[-_]?/i, "DeepSeek ")

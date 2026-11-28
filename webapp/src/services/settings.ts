@@ -48,6 +48,20 @@ export type ThemePreference = 'light' | 'dark' | 'system'
  */
 export type ReasoningMode = 'auto' | 'low' | 'high' | 'max'
 export const REASONING_MODES: ReasoningMode[] = ['auto', 'low', 'high', 'max']
+
+/**
+ * Which model writes the answer. Tool rounds stay on the provider default, so
+ * a slower writer does not also slow every lookup. Prices are per 1M tokens.
+ */
+export const WRITER_MODELS: Array<{ id: string; label: string; note: string }> = [
+  { id: '', label: 'Default', note: 'DeepSeek V4.1 Flash · $0.15 / $0.60' },
+  { id: 'gpt-6-luna', label: 'GPT-6 Luna', note: '$0.10 / $0.50 · vision' },
+  { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5', note: '$0.10 / $0.50 · vision' },
+  { id: 'glm-5.3-flash', label: 'GLM 5.3 Flash', note: '$0.15 / $0.50 · vision' },
+  { id: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro', note: '$0.66 / $1.98 · text only' },
+  { id: 'qwen3.8-max', label: 'Qwen 3.8 Max', note: '$2.00 / $6.00 · vision' },
+  { id: 'gemini-4-argon', label: 'Gemini 4 Argon', note: '$2.00 / $10.00 · vision' },
+]
 export const isDeepThink = (mode: ReasoningMode) => mode === 'high' || mode === 'max'
 
 /** 芯片与设置共用同一组文案键（字面量，便于类型检查） */
@@ -68,6 +82,7 @@ type Settings = {
   thinking: boolean
   /** 推理档位（Deep Think 芯片）：auto 只在有工具证据时思考，其余固定档 */
   reasoningMode: ReasoningMode
+  writerModel: string
   /** Deep Think 开关：Auto 档下打开即为 high，并换取更大的检索预算 */
   deepThink: boolean
   search: boolean
@@ -102,6 +117,7 @@ const KEYS = {
   ttsVoice: 'chat-demo:tts-voice',
   thinking: 'chat-demo:thinking',
   reasoningMode: 'chat-demo:reasoning',
+  writerModel: 'chat-demo:writerModel',
   deepThink: 'chat-demo:deep-think',
   search: 'chat-demo:search',
   fast: 'chat-demo:fast',
@@ -222,6 +238,7 @@ export const useSettings = create<Settings>(() => ({
   thinking: read(KEYS.thinking) === 'true',
   // 旧版本只存了布尔值：开着的 Deep Think 迁移成 low + 开关打开。
   reasoningMode: initialReasoningMode(),
+  writerModel: read(KEYS.writerModel) ?? '',
   deepThink: initialDeepThink(),
   search: read(KEYS.search) === 'true',
   fast: read(KEYS.fast) === 'true',
@@ -364,4 +381,9 @@ export const setSiderWidth = (width: number) => {
   const siderWidth = clampSiderWidth(width)
   write(KEYS.siderWidth, String(siderWidth))
   useSettings.setState({ siderWidth })
+}
+
+export const setWriterModel = (value: string) => {
+  write(KEYS.writerModel, value)
+  useSettings.setState({ writerModel: value })
 }

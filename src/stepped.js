@@ -194,6 +194,7 @@ export function packTurn(turn) {
     systemText: turn.systemText,
     context: turn.context,
     modelForTurn: turn.modelForTurn,
+    writerModel: turn.writerModel || turn.modelForTurn,
     question: turn.question,
     questionContent: turn.questionContent,
     visionUsed: turn.visionUsed,
@@ -1533,7 +1534,7 @@ async function writeStep(state, io, deps) {
   const documentAnswer = state.document
     ? {
         text: `Your ${String(state.document.format).toUpperCase()} is ready: [Download ${state.document.filename}.${state.document.format}](${state.document.url})\n\n${state.document.title}`,
-        model: turn.modelForTurn,
+        model: turn.writerModel || turn.modelForTurn,
         provider: turn.provider,
         usage: {},
         finishReason: "stop",
@@ -1649,7 +1650,7 @@ async function writeStep(state, io, deps) {
           const startedPart = Date.now();
           const part = await deps.streamProvider({
             provider,
-            model: turn.modelForTurn,
+            model: turn.writerModel || turn.modelForTurn,
             messages: [
               ...state.thread,
               ...(previous ? [{ role: "assistant", content: previous }] : []),
@@ -1689,7 +1690,7 @@ async function writeStep(state, io, deps) {
       const writeOnce = () =>
         deps.streamProvider({
           provider,
-          model: turn.modelForTurn,
+          model: turn.writerModel || turn.modelForTurn,
           messages: state.thread,
           systemPrompt: finalSystem,
           key: state.key,
@@ -1790,7 +1791,7 @@ async function writeStep(state, io, deps) {
         const finalStarted = Date.now();
         const final = await deps.streamProvider({
           provider,
-          model: turn.modelForTurn,
+          model: turn.writerModel || turn.modelForTurn,
           messages: [
             ...state.thread,
             {
@@ -1830,7 +1831,7 @@ async function writeStep(state, io, deps) {
         const moreStartedAt = Date.now();
         const more = await deps.streamProvider({
           provider,
-          model: turn.modelForTurn,
+          model: turn.writerModel || turn.modelForTurn,
           messages: [
             ...state.thread,
             {
@@ -1886,7 +1887,7 @@ async function writeStep(state, io, deps) {
         const retryStartedAt = Date.now();
         const retry = await deps.callProvider({
           provider,
-          model: turn.modelForTurn,
+          model: turn.writerModel || turn.modelForTurn,
           messages: [...state.thread, { role: "user", content: deps.ANSWER_NOW_PROMPT }],
           systemPrompt: finalSystem,
           key: state.key,
@@ -1944,7 +1945,7 @@ async function writeStep(state, io, deps) {
             const fixedStartedAt = Date.now();
             const fixed = await deps.callProvider({
               provider,
-              model: turn.modelForTurn,
+              model: turn.writerModel || turn.modelForTurn,
               messages: [
                 ...state.thread,
                 { role: "assistant", content: answer.text },
@@ -1996,7 +1997,7 @@ async function writeStep(state, io, deps) {
         try {
           const more = await deps.streamProvider({
             provider,
-            model: turn.modelForTurn,
+            model: turn.writerModel || turn.modelForTurn,
             messages: [
               ...state.thread,
               { role: "assistant", content: answer.text },
@@ -2043,7 +2044,7 @@ async function writeStep(state, io, deps) {
         try {
           const deeper = await deps.streamProvider({
             provider,
-            model: turn.modelForTurn,
+            model: turn.writerModel || turn.modelForTurn,
             messages: [
               ...state.thread,
               { role: "assistant", content: answer.text },
@@ -2454,7 +2455,7 @@ async function finishStep(state, io, deps) {
       const written = await deps.conversationTitle({
         provider: turn.provider,
         key: state.key,
-        model: turn.modelForTurn,
+        model: turn.writerModel || turn.modelForTurn,
         question: turn.body?.message,
         answer: state.answerText,
         fallback: state.titleForTurn,
