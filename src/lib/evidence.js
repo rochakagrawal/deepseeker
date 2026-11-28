@@ -125,6 +125,7 @@ export function classifyEvidence(question, { routed = null, modelMode = "", inte
   const selfContained =
     looksLikeQuestionnaire(text) ||
     conversationRecall ||
+    routed?.answerFrom === "conversation" ||
     inConversation ||
     derivedFromUser ||
     (CONTEXT_REQUEST.test(text) && !procedural) ||

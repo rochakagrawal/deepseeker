@@ -280,3 +280,23 @@ test("a code derived from the user's own values is not researched", async () => 
   });
   assert.equal(followUp.required, false);
 });
+
+test("a flight with no airline code asks instead of searching", async () => {
+  // "flight 2381 status" was searched, read a flightstats page for a guessed
+  // carrier, and answered with figures nothing supported.
+  const { decide } = await import("../src/lib/policy.js");
+  const { buildPlan } = await import("../src/lib/plan.js");
+  const decided = decide({
+    intent: { intent: "lookup", proposed: "flight", confidence: 0.9 },
+    question: "flight 2381 status",
+  });
+  assert.equal(decided.routed.tool, "none");
+  assert.match(decided.routed.hint, /airline code/);
+  const plan = buildPlan({
+    intent: { intent: "lookup", proposed: "flight", evidence: "current", confidence: 0.9 },
+    routed: decided.routed,
+    question: "flight 2381 status",
+  });
+  assert.equal(plan.evidence.required, false);
+  assert.equal(plan.steps.length, 0);
+});

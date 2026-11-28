@@ -1,6 +1,6 @@
 {
   "plain": {
-    "text": "Paris is the capital of France.\n\nSources:\n- https://connect.composio.dev/mcp\n- https://api.alterlab.io/api/v1/search/keyless\n- https://mcp.exa.ai/mcp\n- https://html.duckduckgo.com/html/\n\n_Answered in N s · via OpenCode Go_",
+    "text": "Paris is the capital of France.\n\n_Answered in N s · via OpenCode Go_",
     "row": {
       "id": "conv-parity",
       "client_id": "",
@@ -9,7 +9,7 @@
       "provider": "opencode-go",
       "model": "deepseek-v4.1-flash",
       "reasoning_effort": null,
-      "messages": "[{\"role\":\"user\",\"content\":\"What is the capital of France?\"},{\"role\":\"assistant\",\"content\":\"Paris is the capital of France.\\n\\nSources:\\n- https://connect.composio.dev/mcp\\n- https://api.alterlab.io/api/v1/search/keyless\\n- https://mcp.exa.ai/mcp\\n- https://html.duckduckgo.com/html/\\n\\n_Answered in 1 s · via OpenCode Go_\",\"tools\":[\"research\"]}]",
+      "messages": "[{\"role\":\"user\",\"content\":\"What is the capital of France?\"},{\"role\":\"assistant\",\"content\":\"Paris is the capital of France.\\n\\n_Answered in 1 s · via OpenCode Go_\"}]",
       "prompt_tokens": 10,
       "response_tokens": 5,
       "cost": 0,
@@ -19,7 +19,7 @@
     "calls": []
   },
   "reasoning": {
-    "text": "Sunlight scatters off air molecules.\n\nSources:\n- https://connect.composio.dev/mcp\n- https://api.alterlab.io/api/v1/search/keyless\n- https://mcp.exa.ai/mcp\n- https://html.duckduckgo.com/html/\n\n_Answered in N s · via OpenCode Go_",
+    "text": "Sunlight scatters off air molecules.\n\n_Answered in N s · via OpenCode Go_",
     "row": {
       "id": "conv-parity",
       "client_id": "",
@@ -28,7 +28,7 @@
       "provider": "opencode-go",
       "model": "deepseek-v4.1-flash",
       "reasoning_effort": null,
-      "messages": "[{\"role\":\"user\",\"content\":\"Why is the sky blue?\"},{\"role\":\"assistant\",\"content\":\"Sunlight scatters off air molecules.\\n\\nSources:\\n- https://connect.composio.dev/mcp\\n- https://api.alterlab.io/api/v1/search/keyless\\n- https://mcp.exa.ai/mcp\\n- https://html.duckduckgo.com/html/\\n\\n_Answered in 1 s · via OpenCode Go_\",\"tools\":[\"research\"]}]",
+      "messages": "[{\"role\":\"user\",\"content\":\"Why is the sky blue?\"},{\"role\":\"assistant\",\"content\":\"Sunlight scatters off air molecules.\\n\\n_Answered in 1 s · via OpenCode Go_\"}]",
       "prompt_tokens": 10,
       "response_tokens": 5,
       "cost": 0,
@@ -47,7 +47,7 @@
       "provider": "opencode-go",
       "model": "deepseek-v4.1-flash",
       "reasoning_effort": null,
-      "messages": "[{\"role\":\"user\",\"content\":\"What did Cloudflare announce this week?\"},{\"role\":\"assistant\",\"content\":\"Cloudflare shipped a new Workers release.\\n\\nSources:\\n- https://blog.cloudflare.com/workers-1\\n\\n_Answered in 1 s · via OpenCode Go_\",\"tools\":[\"research\",\"web_search\"]}]",
+      "messages": "[{\"role\":\"user\",\"content\":\"What did Cloudflare announce this week?\"},{\"role\":\"assistant\",\"content\":\"Cloudflare shipped a new Workers release.\\n\\nSources:\\n- https://blog.cloudflare.com/workers-1\\n\\n_Answered in 1 s · via OpenCode Go_\",\"tools\":[\"web_search\"]}]",
       "prompt_tokens": 20,
       "response_tokens": 10,
       "cost": 0,
@@ -85,7 +85,7 @@
       "provider": "opencode-go",
       "model": "deepseek-v4.1-flash",
       "reasoning_effort": null,
-      "messages": "[{\"role\":\"user\",\"content\":\"Search for the latest on the storm.\"},{\"role\":\"assistant\",\"content\":\"The search failed, so I cannot confirm the storm's path.\\n\\n_Answered in 1 s · via OpenCode Go_\",\"tools\":[\"research\"],\"toolErrors\":[\"web_search\"],\"toolErrorDetails\":[{\"name\":\"web_search\",\"ok\":false,\"error\":\"the search provider is down\"}]}]",
+      "messages": "[{\"role\":\"user\",\"content\":\"Search for the latest on the storm.\"},{\"role\":\"assistant\",\"content\":\"The search failed, so I cannot confirm the storm's path.\\n\\n_Answered in 1 s · via OpenCode Go_\",\"toolErrors\":[\"web_search\"],\"toolErrorDetails\":[{\"name\":\"web_search\",\"ok\":false}]}]",
       "prompt_tokens": 20,
       "response_tokens": 10,
       "cost": 0,
@@ -114,7 +114,7 @@
     "calls": []
   },
   "length-continuation": {
-    "text": "The lighthouse stood alone.\n\nSources:\n- https://connect.composio.dev/mcp\n- https://api.alterlab.io/api/v1/search/keyless\n- https://mcp.exa.ai/mcp\n- https://html.duckduckgo.com/html/\n\n_Answered in N s · via OpenCode Go_",
+    "text": "The lighthouse stood alone.\n\n_Answered in N s · via OpenCode Go_",
     "row": {
       "id": "conv-parity",
       "client_id": "",
@@ -123,7 +123,7 @@
       "provider": "opencode-go",
       "model": "deepseek-v4.1-flash",
       "reasoning_effort": null,
-      "messages": "[{\"role\":\"user\",\"content\":\"Tell me a long story about a lighthouse.\"},{\"role\":\"assistant\",\"content\":\"The lighthouse stood alone.\\n\\nSources:\\n- https://connect.composio.dev/mcp\\n- https://api.alterlab.io/api/v1/search/keyless\\n- https://mcp.exa.ai/mcp\\n- https://html.duckduckgo.com/html/\\n\\n_Answered in 1 s · via OpenCode Go_\",\"tools\":[\"research\"]}]",
+      "messages": "[{\"role\":\"user\",\"content\":\"Tell me a long story about a lighthouse.\"},{\"role\":\"assistant\",\"content\":\"The lighthouse stood alone.\\n\\n_Answered in 1 s · via OpenCode Go_\"}]",
       "prompt_tokens": 10,
       "response_tokens": 5,
       "cost": 0,

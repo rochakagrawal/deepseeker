@@ -65,7 +65,21 @@ function decideCore({ intent, question, context = [], deep = false } = {}) {
   // in the message or the recent thread there is nothing to look up, and the
   // wrong route also stamped "Data: Flight tracking" on a document answer.
   if (intentSaysFlight && !flightNumberFrom(text) && !flightFollowUp(text, context)) {
-    return none(audit, "rejected_no_evidence", "no flight number in the question or the conversation");
+    // A bare number is not a flight: the web cannot say which "2381" is meant.
+    // Ask for the airline code instead of searching and guessing a carrier.
+    return {
+      routed: {
+        tool: "none",
+        args: {},
+        answerFrom: "conversation",
+        hint: "Ask which flight they mean (the airline code and the number, e.g. AI 2381). Do not search the web for a bare number and do not guess a status.",
+      },
+      audit: {
+        ...audit,
+        decision: "rejected_no_evidence",
+        rejected: [{ name: "flight", reason: "no flight number in the question or the conversation" }],
+      },
+    };
   }
   if (!intentSaysFlight && !["form", "action", "follow_up"].includes(intent.intent)) {
     const flight = flightIntent(text) || flightFollowUp(text, context);
@@ -156,7 +170,22 @@ function decideCore({ intent, question, context = [], deep = false } = {}) {
       flightNumberFrom(text) ||
       flightFollowUp(text, context);
     if (!flight) {
-      return none(audit, "rejected_no_evidence", "no flight number in the question or the conversation");
+      // A flight status question without an airline code cannot be searched
+      // usefully: the web does not know which "2381" the user means. Ask.
+      return {
+        routed: {
+          tool: "none",
+          args: {},
+          answerFrom: "conversation",
+          clarify: true,
+          hint: "Ask which flight they mean (the airline code and the number, e.g. AI 2381). Do not search the web for a bare number and do not guess a status.",
+        },
+        audit: {
+          ...audit,
+          decision: "rejected_no_evidence",
+          rejected: [{ name: "flight", reason: "no flight number in the question or the conversation" }],
+        },
+      };
     }
     return {
       routed: {
@@ -308,7 +337,10 @@ export function decide(options = {}) {
     const needsSources = /\b(compare|versus|vs\.?|which|should i|better value|best|worth it)\b/i.test(
       String(options?.question || ""),
     );
+    // A route that already decided this turn is answerable from the
+    // conversation (a flight with no code to look up) keeps its decision.
     result.routed.answerFrom =
+      result.routed.answerFrom ||
       answersFromContext(options?.question) ||
       intentSignals.answerFrom === "conversation" ||
       (intentSignals.intent === "answer" &&

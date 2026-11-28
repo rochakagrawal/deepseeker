@@ -590,6 +590,9 @@ async function prepareStep(state, io, deps) {
   state.storedThread = alreadyStored ? conversation.messages : [...conversation.messages, question];
   state.thread = [...turn.context, { role: "user", content: questionContent }];
   state.toolSystem = [
+    state.routed?.clarify
+      ? "This request is missing one detail. Ask for it in a single short sentence and stop: do not answer, do not search, and do not guess."
+      : "",
     turn.systemText,
     deps.toolInstructions(turn.groups, { imageReady: Boolean(turn.generatedImageUrl) }),
     // The policy can tell the writer which tool the request needs (a document,
