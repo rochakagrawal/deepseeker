@@ -1294,7 +1294,15 @@ async function runResearch(env, args, provider, options = {}) {
   // Each side of a named comparison gets its own search before any generic
   // expansion: "X and Y" is two questions wearing one sentence.
   const sides = comparisonQueries(query);
-  const queries = [...new Set([query, ...sides, ...expanded])].slice(0, 3);
+  // The planner's decomposition comes first when it exists, then the named
+  // comparison sides, then the rephrased angles.
+  const planned = Array.isArray(args?.queries)
+    ? args.queries.map((entry) => cleanSearchQuery(entry)).filter(Boolean)
+    : [];
+  const queries = [...new Set([query, ...planned, ...sides, ...expanded])].slice(0, 4);
+  if (planned.length > 0) {
+    trace?.({ kind: "plan", note: `sub-questions: ${planned.join(" / ").slice(0, 180)}` });
+  }
   if (sides.length > 0) {
     trace?.({ kind: "plan", note: `comparison split: ${sides.join(" / ")}` });
   }
@@ -1350,11 +1358,16 @@ async function runResearch(env, args, provider, options = {}) {
   }
   const results = [...unique.values()].join("\n\n");
 
-  const urls = [
-    ...new Set(
-      (results.match(/https?:\/\/[^\s)"']+/g) || []).map((url) => url.replace(/[.,;]+$/, "")),
-    ),
-  ];
+  const perQuery = primary.map((text) =>
+    [...new Set((String(text || "").match(/https?:\/\/[^\s)"']+/g) || []).map((url) => url.replace(/[.,;]+$/, "")))],
+  );
+  const interleaved = [];
+  for (let rank = 0; rank < 3; rank += 1) {
+    for (const list of perQuery) {
+      if (list[rank]) interleaved.push(list[rank]);
+    }
+  }
+  const urls = [...new Set(interleaved)];
   // Deep looks at more pages, then keeps the ones that share the most words
   // with the question — a cheap rerank, but it puts the relevant page first.
   const chosen = urls.slice(0, deep ? Math.max(pagesWanted, 5) : pagesWanted + 1);

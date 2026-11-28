@@ -125,6 +125,11 @@ const stepsFor = ({ routed, presentation, question, evidence, intent }) => {
       tool: "research",
       args: {
         query: String(question || "").slice(0, 300),
+        // The classifier's decomposition: one search per part rather than one
+        // search for the whole sentence.
+        ...(Array.isArray(intent?.queries) && intent.queries.length > 0
+          ? { queries: intent.queries }
+          : {}),
         // A default check is one page. Deep modes buy more.
         pages: evidence.lightweight
           ? 1

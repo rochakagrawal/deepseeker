@@ -138,7 +138,7 @@ export function heuristicIntent(question) {
   return null;
 }
 
-export const INTENT_SCHEMA = `{"intent":"answer|lookup|form|action|follow_up|clarify","topic":"three to six words","requires_external_data":true|false,"proposed":"none|web|flight|gmail|calendar|market|math|map|transit|github|cloudflare|sg_data|document|image|other","entities":{"flight_number":"","symbol":"","location":"","url":""},"visual":"photo|diagram|none","evidence":"stable|current|reputation|verification|decision","subject":"physical|abstract|process|data|form","effort":"quick|standard|deep","reasoning":"none|low|normal|high","answer_from":"conversation|web|both (required)","confidence":0.0}`;
+export const INTENT_SCHEMA = `{"intent":"answer|lookup|form|action|follow_up|clarify","topic":"three to six words","requires_external_data":true|false,"proposed":"none|web|flight|gmail|calendar|market|math|map|transit|github|cloudflare|sg_data|document|image|other","entities":{"flight_number":"","symbol":"","location":"","url":""},"visual":"photo|diagram|none","evidence":"stable|current|reputation|verification|decision","subject":"physical|abstract|process|data|form","effort":"quick|standard|deep","reasoning":"none|low|normal|high","answer_from":"conversation|web|both (required)","queries":["2 to 4 short web searches covering the different parts of the question"],"confidence":0.0}`;
 
 /** 300 characters of lead-in, 400 of the actual ask at the end. */
 const excerpt = (question) => {
@@ -206,6 +206,13 @@ export function parseIntent(raw) {
       effort: ["quick", "standard", "deep"].includes(parsed.effort) ? parsed.effort : "standard",
       reasoning: ["none", "low", "normal", "high"].includes(parsed.reasoning) ? parsed.reasoning : "",
       answerFrom: ["conversation", "web", "both"].includes(parsed.answer_from) ? parsed.answer_from : "",
+      // The planner's own decomposition of the question. Empty when the model
+      // did not split it, in which case research falls back to its own angles.
+      queries: Array.isArray(parsed.queries)
+        ? [...new Set(parsed.queries.filter((entry) => typeof entry === "string" && entry.trim()))]
+            .map((entry) => entry.trim().slice(0, 120))
+            .slice(0, 4)
+        : [],
       confidence: Number.isFinite(confidence) ? confidence : 0.5,
       source: "classifier",
     };

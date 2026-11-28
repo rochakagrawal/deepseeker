@@ -17,7 +17,7 @@ const TRUST =
 const TRUTH =
   /\b(is (this|that|it) (true|real|fake|genuine)|is (this|that|it) [^.?]{0,40}\b(true|real|fake|genuine|legit)\b|really (happen|happened)|fact.?check|hoax|misinformation|debunk)\b/i;
 const DECISION =
-  /\b(should (i|we)\s+(?!remember|recall|know|say|note|keep|forget|mention)|worth (it|considering|buying|investing)|recommend|which .{2,40} (better|best)|compare .{2,40} (for|against)|is it a good (idea|time|buy))\b/i;
+  /\b(should (?:i|we|a|an|the|my|our)\s+(?!remember|recall|know|say|note|keep|forget|mention)|build or buy|buy or build|make or buy|worth (?:it|considering|buying|investing)|recommend|which .{2,40} (better|best)|compare .{2,40} (for|against)|is it a good (?:idea|time|buy))\b/i;
 // "Help me recall these points for my meeting" is about this conversation, not
 // a decision that needs fresh evidence.
 const CONTEXT_REQUEST =

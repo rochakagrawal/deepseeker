@@ -165,3 +165,47 @@ test("the sidebar button works inside the floating panel", async () => {
   assert.match(source, /ds:expand-sider/);
   assert.match(source, /__dsFloat/);
 });
+
+test("thinking closes when the answer starts", async () => {
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync(
+    new URL("../webapp/src/components/messages/ReplyArea.tsx", import.meta.url),
+    "utf8",
+  );
+  // The panel used to start open and stay open under the finished answer.
+  assert.match(source, /useState\(titleActive\)/);
+  assert.match(source, /if \(wasActive\.current && !titleActive\) setOpen\(false\)/);
+});
+
+test("the classifier's sub-questions reach the research step", async () => {
+  const { parseIntent } = await import("../src/lib/intent.js");
+  const { buildPlan } = await import("../src/lib/plan.js");
+  const parsed = parseIntent(
+    JSON.stringify({
+      intent: "answer",
+      proposed: "none",
+      evidence: "decision",
+      confidence: 0.9,
+      queries: ["snowflake banking risk", "databricks banking risk", "bank data platform costs"],
+    }),
+  );
+  assert.equal(parsed.queries.length, 3);
+  const plan = buildPlan({
+    intent: parsed,
+    routed: { tool: "none", audit: {} },
+    question: "Compare Snowflake and Databricks for a bank risk platform.",
+  });
+  const step = plan.steps.find((entry) => entry.tool === "research");
+  assert.deepEqual(step.args.queries, parsed.queries);
+});
+
+test("a build or buy question is a decision even without the classifier", async () => {
+  // With the classifier down, "should a mid sized bank build or buy" was
+  // classified as settled knowledge and got a one page check.
+  const { classifyEvidence } = await import("../src/lib/evidence.js");
+  const evidence = classifyEvidence(
+    "Should a mid sized Singapore bank build or buy its climate risk analytics, and what will it cost?",
+  );
+  assert.equal(evidence.mode, "decision");
+  assert.equal(evidence.required, true);
+});

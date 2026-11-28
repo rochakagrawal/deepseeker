@@ -1,6 +1,6 @@
 import { useTranslate } from '../../i18n/index.js'
 import clsx from 'clsx'
-import { memo, useEffect, useState, type ReactNode } from 'react'
+import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   IconBrowseOutline16,
   IconBrowseWarningOutline16,
@@ -65,8 +65,17 @@ export const ReplyArea = memo(function ReplyArea({
   hasResponse: boolean
 }) {
   useTranslate()
-  const [open, setOpen] = useState(true)
   const titleActive = streaming && !hasResponse
+  // Thinking is open while the model is working and closes the moment the
+  // answer starts. The reader can reopen it; it never sits open underneath a
+  // finished answer.
+  const [open, setOpen] = useState(titleActive)
+  const wasActive = useRef(titleActive)
+  useEffect(() => {
+    if (wasActive.current && !titleActive) setOpen(false)
+    if (!wasActive.current && titleActive) setOpen(true)
+    wasActive.current = titleActive
+  }, [titleActive])
   useTicker(titleActive, 1000)
   if (view.steps.length === 0 && !(message.thinking && streaming)) {
     return null
