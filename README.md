@@ -80,25 +80,7 @@ cd desktop && ./build.sh && open build/DeepSeeker.app
 
 ## Reviewing
 
-`REVIEW.md` contains the ten modules that carry the architecture, outlines of
-the three large ones, and a written self-assessment. Point a reviewer at that
-file plus `logs/`, and ask:
-
-1. Where does this lose quality compared with a frontier assistant, structurally?
-2. Which decisions belong in code and which are wrongly delegated to the model?
-3. What is a defect rather than a gap?
-
-## Publishing
-
-```sh
-./scripts/publish.sh "what changed"
-```
-
-Exports the newest turns into `logs/`, commits, and pushes to
-`origin/main` (private repository). It then rebuilds the public source-only
-repository, `github.com/rochakagrawal/deepseeker`, from the same tree and
-pushes that too, so the two never drift.
-
-The public copy omits `logs/` and the review bundle: both contain real
-questions. Everything else — source, tests, desktop app, documentation — is
-the same.
+This is the source-only public mirror of a private project. `HANDOFF.md`
+is the entry point. Turn diagnostics and the private review notes are not
+published: they contain real questions. Publishing happens in the private
+repository, which rebuilds this copy from the same tree.
