@@ -65,14 +65,14 @@ function decideCore({ intent, question, context = [], deep = false } = {}) {
   // in the message or the recent thread there is nothing to look up, and the
   // wrong route also stamped "Data: Flight tracking" on a document answer.
   if (intentSaysFlight && !flightNumberFrom(text) && !flightFollowUp(text, context)) {
-    // A bare number is not a flight: the web cannot say which "2381" is meant.
-    // Ask for the airline code instead of searching and guessing a carrier.
+    // A bare number can usually be identified: "flight 2381" resolves to one
+    // carrier in almost every search. Look it up and name what was found,
+    // rather than making the reader supply a code the app can derive.
     return {
       routed: {
         tool: "none",
         args: {},
-        answerFrom: "conversation",
-        hint: "Ask which flight they mean (the airline code and the number, e.g. AI 2381). Do not search the web for a bare number and do not guess a status.",
+        hint: "The user gave a flight number without an airline. Search for that number, identify the carrier, and answer with its status only if exactly one flight matches. If several flights share the number, name the candidates and ask which one. Never invent a status.",
       },
       audit: {
         ...audit,
