@@ -58,6 +58,10 @@ The classifier reads the whole recent thread (up to 6,000 characters) rather
 than a 300-character slice per message; its remaining job is the shape of the
 answer and an optional tool proposal, not permission and not evidence.
 
+A researched answer is checked against its own evidence by a small verifier.
+Contradicted claims get one correction against the same evidence; if that
+cannot run, the answer carries a caveat instead of being presented as settled.
+
 Every turn writes one diagnostic row: route, plan, budget, every tool call, every
 search query and engine, every page read, each model call with model and
 reasoning effort, and the verification result.

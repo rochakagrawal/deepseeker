@@ -3853,6 +3853,14 @@ export default {
     // TEMPORARY: what does the router actually decide for a given question?
     if (url.pathname === "/v1/debug/verify" && request.method === "GET") {
       if (!who.admin) return json({ error: "owner only" }, 403);
+      // The real verifier on real text: ?a=answer&e=evidence. The fixed
+      // example below cannot show a truncated or unparseable verdict.
+      const sampleAnswer = url.searchParams.get("a");
+      const sampleEvidence = url.searchParams.get("e");
+      if (sampleAnswer && sampleEvidence) {
+        const verified = await verifyClaimsWithModel(env, { answer: sampleAnswer, evidence: sampleEvidence });
+        return json({ verified });
+      }
       const key = String(env?.GROQ_API_KEY || "").trim();
       if (!key) return json({ error: "no GROQ_API_KEY" }, 400);
       const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {

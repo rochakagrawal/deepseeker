@@ -2046,6 +2046,43 @@ async function writeStep(state, io, deps) {
       }
     };
 
+    /**
+     * Revise an answer against evidence already in hand, without searching.
+     *
+     * Used when the claim verifier finds a contradiction and the answer has no
+     * cards or sections to lose. Bounded like the search correction: one call,
+     * and the caller keeps the caveat when it returns nothing.
+     */
+    const reviseAnswer = async ({ body, instruction, evidence }) => {
+      try {
+        const startedAt = Date.now();
+        const fixed = await deps.callProvider({
+          provider,
+          model: turn.writerModel || turn.modelForTurn,
+          messages: [
+            ...state.thread,
+            { role: "assistant", content: body },
+            {
+              role: "user",
+              content: `${instruction}\n\nEvidence:\n\n${String(evidence || "").slice(0, 4000)}`,
+            },
+          ],
+          systemPrompt: finalSystem,
+          key: state.key,
+          conversationId: turn.conversation.id,
+          reasoningEffort: deps.effortForRound(turn.plan, { toolRan: true }),
+          fallback: deps.fallbackFor(io.env, provider),
+          signal: io.signal,
+        });
+        state.stageMs.model += Date.now() - startedAt;
+        addUsage(state, fixed.usage);
+        const again = deps.stripToolText(String(fixed.text || "").trim());
+        return again ? (deps.stripInstructionEcho ? deps.stripInstructionEcho(again) : again) : "";
+      } catch {
+        return "";
+      }
+    };
+
     // A search that never ran cannot be claimed. Detection is deterministic;
     // the correction is one bounded check and one revision when the budget
     // allows, and an honest label when it does not.
@@ -2309,8 +2346,9 @@ async function writeStep(state, io, deps) {
     // `state.claimAudit.unsupported` is what `trace.sh` reports.
 
     // Semantic claim verification, only where a wrong claim is costly and only
-    // when evidence was required. It never rewrites the answer; a contradiction
-    // gets a visible caveat, and all verdicts go into the audit.
+    // when evidence was required. A contradiction gets one correction against
+    // the same evidence; if that cannot run, a visible caveat. Either way every
+    // verdict goes into the audit.
     if (
       state.plan?.evidence?.required &&
       ["reputation", "verification", "decision"].includes(state.plan.evidence.mode) &&
@@ -2329,9 +2367,30 @@ async function writeStep(state, io, deps) {
             .slice(0, 2)
             .map((entry) => entry.claim.replace(/\s+/g, " ").slice(0, 80))
             .join("; ");
-          const note = `\n\n_(The sources disagree on this: ${labels}. Treat it as unsettled.)_`;
-          answer.text += note;
-          state.contradictionNoted = true;
+          // One correction where a rewrite cannot lose structure: plain text,
+          // no brief, and the sources list put back afterwards.
+          const sourcesMatch = answer.text.match(/\n\nSources:\n(?:- .*\n?)+$/);
+          const sourcesBlock = sourcesMatch ? sourcesMatch[0] : "";
+          const body = sourcesBlock ? answer.text.slice(0, -sourcesBlock.length) : answer.text;
+          const correctable =
+            state.plan.presentation?.kind === "text" && !briefPlan && !state.correctedForClaims;
+          let revised = "";
+          if (correctable) {
+            state.correctedForClaims = true;
+            revised = await reviseAnswer({
+              body,
+              instruction: `The evidence contradicts these claims in your answer: ${labels}. Rewrite the answer using only the evidence. Correct or remove those claims, keep everything else that is supported, and do not add new claims or a Sources list.`,
+              evidence: state.evidenceText,
+            });
+          }
+          if (revised) {
+            pushEvent(state.trace, { kind: "note", note: "contradicted claims were corrected" });
+            answer.text = /\n\nSources:\n/.test(revised) ? revised : `${revised}${sourcesBlock}`;
+            state.contradictionCorrected = true;
+          } else {
+            answer.text += `\n\n_(The sources disagree on this: ${labels}. Treat it as unsettled.)_`;
+            state.contradictionNoted = true;
+          }
           io.send({ type: "reset" });
           io.send({ type: "delta", text: answer.text });
         }

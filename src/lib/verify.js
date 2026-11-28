@@ -52,6 +52,7 @@ export function parseVerification(raw) {
 export const verificationPrompt = (answer, evidence) =>
   [
     "You are a strict claim verifier. Compare the answer's factual claims with the evidence.",
+    "Check at most six claims: the ones a reader would check first.",
     "For each claim say supported, unsupported (evidence does not establish it) or contradicted (evidence says otherwise).",
     "Do not use outside knowledge. A figure absent from the evidence is unsupported, not false.",
     'Return JSON only: {"claims":[{"claim":"...","verdict":"supported|unsupported|contradicted","reason":"..."}]}',
@@ -94,7 +95,9 @@ async function verifyClaimsWithModelUnsafe(env, { answer, evidence, fetchImpl = 
           model,
           messages: [{ role: "user", content: verificationPrompt(answer, evidence) }],
           temperature: 0,
-          max_tokens: 700,
+          // Six short verdicts plus reasons. 700 truncated the JSON on a
+          // long answer, which read as "verification unavailable".
+          max_tokens: 1200,
         }),
         signal: AbortSignal.timeout(15000),
       });
