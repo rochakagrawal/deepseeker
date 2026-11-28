@@ -11,14 +11,16 @@
  * form do not need a model to classify them.
  */
 import { flightDateFor, flightNumberFrom } from "./flightDate.js";
+import { looksLikeQuestionnaire } from "./evidence.js";
 
 export const FORM_LINES = 4;
 
+/**
+ * One definition, in evidence.js, because a form is an evidence policy before
+ * it is a routing decision. This name stays for the callers that predate it.
+ */
 export function looksLikeForm(question) {
-  const text = String(question || "");
-  const numbered = (text.match(/^\s*\d+[.)]\s+/gm) || []).length;
-  const lines = text.split(/\r?\n/).filter((line) => line.trim()).length;
-  return numbered >= FORM_LINES || (lines >= 8 && (text.match(/\?/g) || []).length >= 4);
+  return looksLikeQuestionnaire(question);
 }
 
 const result = (intent, topic, proposed, entities = {}, extra = {}) => ({
@@ -64,13 +66,19 @@ export function heuristicIntent(question) {
   // Exact arithmetic goes to the calculator, not to mental maths: "17% of 240"
   // was answered directly and happened to be right, but the model can be wrong
   // on a decimal and the calculator cannot.
-  if (/\b\d+(?:\.\d+)?\s*(?:%|percent)\s+of\s+\d+\b|\b\d+\s*[+\-*/^]\s*\d+\b/i.test(text)) {
+  const yearRange = /\b(?:19|20)\d{2}\s*[-–]\s*(?:19|20)\d{2}\b/.test(text);
+  if (
+    !yearRange &&
+    /\b\d+(?:\.\d+)?\s*(?:%|percent)\s+of\s+\d+\b|\b\d+\s*[+\-*/^]\s*\d+\b/i.test(text)
+  ) {
     return result("lookup", "calculation", "math", {}, { confidence: 0.9 });
   }
   // A named ticker with a market word is a quote, deterministically.
-  if (/\b(stock|share price|trading at|market cap|ticker|quote|price of)\b/i.test(text)) {
+  if (/\b(stock|share price|trading at|market cap|ticker|quote)\b/i.test(text)) {
     const symbol = (text.match(/\$([A-Za-z]{1,5})\b/) || text.match(/\b([A-Z]{2,5})\b/) || [])[1];
-    if (symbol) {
+    // A bare capitalised word is usually an acronym, not a listing.
+    const looksLikeTicker = Boolean(symbol) && (/\$/.test(text) || /\b[A-Z]{2,5}\b/.test(text));
+    if (looksLikeTicker) {
       return result("lookup", `quote ${symbol.toUpperCase()}`, "market", { symbol: symbol.toUpperCase() }, { confidence: 0.9 });
     }
   }
@@ -96,7 +104,11 @@ export function heuristicIntent(question) {
   }
 
   // Directions are a pattern too: "from X to Y" is not a judgement call.
-  if (/\b(how (?:do|can) (?:i|we) (?:get|go)|directions|route|mrt|bus|train)\b/i.test(text)) {
+  if (
+    /\b(how (?:do|can) (?:i|we) (?:get|go)|directions|mrt|lrt|bus stop|transit)\b/i.test(text) ||
+    (/\b(?:route|bus|train)\b/i.test(text) &&
+      /\b(singapore|mrt|lrt|interchange|station|terminal|bus stop)\b/i.test(text))
+  ) {
     const pair =
       text.match(/\bfrom\s+(.+?)\s+to\s+(.+?)(?:[?.!]|$)/i) ||
       text.match(/\bbetween\s+(.+?)\s+and\s+(.+?)(?:[?.!]|$)/i);
@@ -110,8 +122,13 @@ export function heuristicIntent(question) {
   }
   // A named landmark is a physical thing the reader may never have seen. This
   // runs last so it cannot steal directions, mail, maths or a flight.
+  const businessUse = /\b(market share|market outlook|revenue|loan|forecast|strategy|analysis|report|pricing)\b/i.test(
+    text,
+  );
   if (
     !/\b(from\b.+\bto\b|how (?:do|can) i (?:get|go)|directions|route)\b/i.test(text) &&
+    !businessUse &&
+    text.length < 160 &&
     /\b(tower|bridge|cathedral|basilica|church|museum|palace|castle|monument|statue|memorial|park|garden|zoo|stadium|arena|airport|station|beach|island|mountain|volcano|waterfall|river|lake|temple|shrine|mosque|market|square|fountain)\b/i.test(
       text,
     )
@@ -122,6 +139,13 @@ export function heuristicIntent(question) {
 }
 
 export const INTENT_SCHEMA = `{"intent":"answer|lookup|form|action|follow_up|clarify","topic":"three to six words","requires_external_data":true|false,"proposed":"none|web|flight|gmail|calendar|market|math|map|transit|github|cloudflare|sg_data|document|image|other","entities":{"flight_number":"","symbol":"","location":"","url":""},"visual":"photo|diagram|none","evidence":"stable|current|reputation|verification|decision","subject":"physical|abstract|process|data|form","effort":"quick|standard|deep","reasoning":"none|low|normal|high","answer_from":"conversation|web|both (required)","confidence":0.0}`;
+
+/** 300 characters of lead-in, 400 of the actual ask at the end. */
+const excerpt = (question) => {
+  const text = String(question || "");
+  if (text.length <= 700) return text;
+  return `${text.slice(0, 300)}\n…\n${text.slice(-400)}`;
+};
 
 export function intentPrompt(question, recent = "") {
   return [
@@ -147,7 +171,7 @@ export function intentPrompt(question, recent = "") {
     "- If it is genuinely unclear, intent clarify, false, none.",
     "",
     recent ? `Recent conversation:\n${recent}` : "",
-    `Message: ${String(question || "").slice(0, 700)}`,
+    `Message: ${excerpt(question)}`,
   ].join("\n");
 }
 
@@ -159,17 +183,21 @@ export function parseIntent(raw) {
   if (!match) return null;
   try {
     const parsed = JSON.parse(match[0]);
-    const intent = INTENTS.includes(parsed.intent) ? parsed.intent : "answer";
+    const validIntent = INTENTS.includes(parsed.intent);
+    const intent = validIntent ? parsed.intent : "answer";
     const proposed = PROPOSED.includes(parsed.proposed) ? parsed.proposed : "none";
     const confidence = Number(parsed.confidence);
+    const sure = validIntent && Number.isFinite(confidence) && confidence >= 0.6;
     return {
       intent,
       topic: String(parsed.topic || "").slice(0, 60),
       proposed,
-      requiresExternalData: parsed.requires_external_data === true,
+      // An invalid enum or a low confidence score is "unknown", and unknown
+      // means look rather than assume. The old default answered from priors.
+      requiresExternalData: sure ? parsed.requires_external_data === true : true,
       entities: parsed.entities && typeof parsed.entities === "object" ? parsed.entities : {},
       visual: ["photo", "diagram", "none"].includes(parsed.visual) ? parsed.visual : "none",
-      evidence: ["stable", "current", "reputation", "verification", "decision"].includes(parsed.evidence)
+      evidence: sure && ["stable", "current", "reputation", "verification", "decision"].includes(parsed.evidence)
         ? parsed.evidence
         : "",
       subject: ["physical", "abstract", "process", "data", "form"].includes(parsed.subject)

@@ -1,0 +1,134 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { heuristicIntent, parseIntent } from "../src/lib/intent.js";
+import { classifyEvidence } from "../src/lib/evidence.js";
+import { buildPlan, verifyAnswer } from "../src/lib/plan.js";
+
+/**
+ * A table of the cases that have actually gone wrong, run through the pure
+ * functions. Every entry here is a regression that shipped: the point is that a
+ * change which reintroduces one fails `./check.sh` instead of being noticed a
+ * day later in a conversation.
+ */
+
+const route = (text) => heuristicIntent(text);
+
+test("the heuristic does not invent tools from loose patterns", () => {
+  // "2022-2024" is a range, not arithmetic.
+  assert.notEqual(route("Compare the 2022-2024 revenue")?.proposed, "math");
+  // "price of HDB flats" is not a quote for HDB.
+  assert.notEqual(route("What is the price of HDB flats?")?.proposed, "market");
+  // "AI market outlook" is not a photograph.
+  assert.notEqual(route("What is the AI market outlook for banks")?.visual, "photo");
+  // An API route is not public transport.
+  assert.notEqual(route("API route from client to server")?.proposed, "transit");
+  // The real ones still work.
+  assert.equal(route("Track AI 2381")?.proposed, "flight");
+  assert.equal(route("How do I get from Livia to Changi Airport by MRT?")?.proposed, "transit");
+});
+
+test("an unsure classifier cannot switch the search off", () => {
+  // An invalid enum used to become answer/none, which is the skip-search
+  // direction. Unknown now means look.
+  const low = parseIntent('{"intent":"answer","confidence":0.2,"requires_external_data":false,"evidence":"stable"}');
+  assert.equal(low.requiresExternalData, true);
+  assert.equal(low.evidence, "");
+  const evidence = classifyEvidence("Why is the sky blue?", { intent: low, modelMode: low.evidence });
+  assert.equal(evidence.required, true);
+
+  // A confident settled verdict still skips the search.
+  const sure = parseIntent('{"intent":"answer","confidence":0.9,"requires_external_data":false,"evidence":"stable"}');
+  const settled = classifyEvidence("Why is the sky blue?", { intent: sure, modelMode: sure.evidence });
+  assert.equal(settled.required, false);
+});
+
+test("a questionnaire is text, no brief and no search", async () => {
+  const questionnaire = [
+    "You are helping me answer a consultant screening questionnaire.",
+    "1. Describe your role in securing enterprise SaaS.",
+    "2. Which geographies have you supported?",
+    "3. How would you rate your familiarity?",
+  ].join("\n");
+  const intent = { intent: "form", proposed: "none", visual: "none", evidence: "stable", confidence: 0.9 };
+  const plan = buildPlan({ intent, routed: { tool: "none", audit: {} }, question: questionnaire });
+  assert.equal(plan.presentation.kind, "text");
+  assert.equal(plan.brief, null);
+  assert.equal(plan.steps.length, 0);
+  assert.equal(plan.evidence.required, false);
+});
+
+test("three question marks are a question, not a form", () => {
+  // A research prompt with three questions was answered as a form and skipped
+  // the search entirely.
+  const intent = { intent: "answer", proposed: "none", visual: "none", evidence: "current", confidence: 0.9 };
+  const plan = buildPlan({
+    intent,
+    routed: { tool: "none", audit: {} },
+    question: "What changed in Basel IV? Who does it bind? When does it apply?",
+  });
+  assert.equal(plan.evidence.required, true);
+  assert.ok(plan.steps.some((step) => step.tool === "research"));
+});
+
+test("a deep verdict buys more pages", () => {
+  const shallow = buildPlan({
+    intent: { intent: "answer", proposed: "none", evidence: "current", confidence: 0.9, effort: "standard" },
+    routed: { tool: "none", audit: {} },
+    question: "What are current deposit rates?",
+  });
+  const deep = buildPlan({
+    intent: { intent: "answer", proposed: "none", evidence: "current", confidence: 0.9, effort: "deep" },
+    routed: { tool: "none", audit: {} },
+    question: "What are current deposit rates?",
+  });
+  const pages = (plan) => plan.steps.find((step) => step.tool === "research")?.args?.pages || 0;
+  assert.ok(pages(deep) > pages(shallow));
+});
+
+test("a self evident tool is not asked for citations", () => {
+  const plan = buildPlan({
+    intent: { intent: "lookup", proposed: "calendar", evidence: "stable", confidence: 0.9 },
+    routed: { tool: "calendar_list_events", audit: {} },
+    question: "What is on my calendar tomorrow?",
+  });
+  assert.equal(plan.evidence.required, false);
+  assert.equal(plan.evidence.citationRequired, false);
+  assert.deepEqual(plan.evidence.claimsToVerify, []);
+});
+
+test("a diagram drawn as mermaid satisfies an architecture card", () => {
+  const plan = buildPlan({
+    intent: { intent: "answer", proposed: "none", visual: "none", confidence: 0.9 },
+    routed: { tool: "none", audit: {} },
+    question: "Draw the architecture of our platform.",
+  });
+  assert.equal(plan.presentation.kind, "diagram");
+  assert.equal(verifyAnswer(plan, "```mermaid\nflowchart TD\n```").ok, true);
+});
+
+test("a document answer is not failed for having no card", () => {
+  const plan = buildPlan({
+    intent: { intent: "action", proposed: "document", confidence: 0.9 },
+    routed: { tool: "none", audit: {} },
+    question: "Make a one page PDF of how HTTPS works.",
+  });
+  assert.equal(plan.presentation.kind, "document");
+  // Text answers cannot carry a card, so the verifier must not demand one.
+  assert.equal(verifyAnswer(plan, "Here is your PDF: /media/x.pdf").ok, true);
+});
+
+test("an explicit tool proposal survives an answer-shaped message", async () => {
+  // The classifier described the message as an answer but proposed transit;
+  // policy dropped it and the route question went to a web search.
+  const { decide } = await import("../src/lib/policy.js");
+  const { routed } = decide({
+    intent: {
+      intent: "answer",
+      proposed: "transit",
+      entities: { from: "Livia, Pasir Ris", to: "Changi Airport" },
+      confidence: 0.9,
+    },
+    question: "How do I get from Livia to Changi Airport?",
+  });
+  assert.equal(routed.tool, "transit_route");
+});

@@ -18,8 +18,8 @@ const CARD_FOR = {
   flight: { kind: "flight", cards: ["flight"], required: true },
   transit: { kind: "route", cards: ["transit"], required: true },
   map: { kind: "map", cards: ["map"], required: false },
-  document: { kind: "document", cards: [], required: true },
-  image: { kind: "image", cards: [], required: true },
+  document: { kind: "document", cards: [], required: false },
+  image: { kind: "image", cards: [], required: false },
   chart: { kind: "chart", cards: ["chart"], required: true },
   diagram: { kind: "diagram", cards: ["mermaid"], required: true },
   infographic: { kind: "infographic", cards: ["infographic"], required: true },
@@ -50,6 +50,9 @@ const diagramRequest = (text) =>
  * composes it. A required presentation with `engine` source is guaranteed.
  */
 const presentationFor = ({ routed, intent, question }) => {
+  const text0 = String(question || "");
+  // A questionnaire is answered as text even if the router wanted a card.
+  if (looksLikeQuestionnaire(text0)) return { ...CARD_FOR.text, source: "writer" };
   const kind = routed?.tool;
   if (kind === "flight") return { ...CARD_FOR.flight, source: "engine" };
   if (kind === "transit_route" || kind === "mapbox_route") {
@@ -61,13 +64,7 @@ const presentationFor = ({ routed, intent, question }) => {
     return { ...CARD_FOR.image, source: "engine" };
   }
 
-  const text = String(question || "");
-  // A pasted questionnaire is a list of questions about the user, not a
-  // request for a picture, a diagram or a brief.
-  if (looksLikeQuestionnaire(text) && kind !== "none") {
-    return { ...CARD_FOR.text, source: "writer" };
-  }
-  if (looksLikeQuestionnaire(text)) return { ...CARD_FOR.text, source: "writer" };
+  const text = text0;
   // The classifier's visual verdict comes first: it read the sentence, the
   // regexes only read words. These branches are the fallback for when the
   // model said nothing useful, which is common on short or ambiguous asks.
@@ -109,7 +106,7 @@ const presentationFor = ({ routed, intent, question }) => {
 };
 
 /** The steps the engine runs before the writer is asked to answer. */
-const stepsFor = ({ routed, presentation, question, evidence }) => {
+const stepsFor = ({ routed, presentation, question, evidence, intent }) => {
   const steps = [];
   if (routed?.tool && routed.tool !== "none") {
     steps.push({ tool: routed.tool, args: routed.args || {}, why: "routed", required: true });
@@ -131,12 +128,14 @@ const stepsFor = ({ routed, presentation, question, evidence }) => {
         // A default check is one page. Deep modes buy more.
         pages: evidence.lightweight
           ? 1
-          : evidence.mode === "decision"
-            ? 3
-            : evidence.mode === "current"
-              ? 2
-              : 3,
-        deep: false,
+          : intent?.effort === "deep"
+            ? 4
+            : evidence.mode === "decision"
+              ? 3
+              : evidence.mode === "current"
+                ? 2
+                : 3,
+        deep: intent?.effort === "deep",
       },
       why: "evidence",
       required: true,
@@ -221,8 +220,14 @@ export function buildPlan({ intent, routed, question, context = [] } = {}) {
   if (selfEvident) {
     evidence.required = false;
     evidence.selfEvident = true;
+    // The calendar does not need a citation, and leaving these set told the
+    // writer to cite a source that does not exist for a private lookup.
+    evidence.citationRequired = false;
+    evidence.claimsToVerify = [];
+    evidence.freshness = "none";
+    evidence.crossVerification = false;
   }
-  const steps = stepsFor({ routed, presentation, question, evidence });
+  const steps = stepsFor({ routed, presentation, question, evidence, intent });
   // A multi-part decision gets a sectioned brief instead of a compact answer.
   // A questionnaire is never a brief: its sections are the user's questions,
   // not an argument to build.
@@ -268,7 +273,10 @@ export function verifyAnswer(plan, text) {
   const cards = cardsIn(text);
   const required = plan?.presentation?.required ? plan.presentation.cards : [];
   // A native flow card and a Mermaid block are both a diagram.
-  const alternatives = { mermaid: ["mermaid", "flow"] };
+  const alternatives = {
+    mermaid: ["mermaid", "flow"],
+    architecture: ["architecture", "mermaid", "flow"],
+  };
   const missing = required.filter(
     (card) => !(alternatives[card] || [card]).some((name) => cards.has(name)),
   );

@@ -16,7 +16,7 @@ It runs on a **Cloudflare Worker** (free plan) with D1, R2 and one Durable
 Object, and a React client served at `/app`.
 
 - App: https://deepseeker-sync.rochak10.workers.dev/app/
-- Source: https://github.com/rochakagrawal/deepseeker (public)
+- Source: https://github.com/rochakagrawal/deepseeker (public, source only)
 The repository contains the source, the tests and the architecture notes. Turn
 diagnostics are deliberately not published: they contain real questions.
 

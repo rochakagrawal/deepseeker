@@ -112,7 +112,9 @@ test("a layered architecture plans the architecture card", () => {
   assert.equal(plan.presentation.kind, "diagram");
   assert.deepEqual(plan.presentation.cards, ["architecture"]);
   assert.equal(verifyAnswer(plan, "```architecture\n{}\n```").ok, true);
-  assert.equal(verifyAnswer(plan, "```mermaid\nflowchart TD\n```").ok, false);
+  // A Flash model draws mermaid more reliably than a bespoke fence, so a
+  // mermaid diagram now satisfies the architecture card too.
+  assert.equal(verifyAnswer(plan, "```mermaid\nflowchart TD\n```").ok, true);
 });
 
 test("a reputation question plans a verification search", () => {

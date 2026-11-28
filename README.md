@@ -3,9 +3,9 @@
 A personal assistant that answers questions, researches the web, and produces
 documents, running on a Cloudflare Worker with iOS, macOS and web clients.
 
-This repository is published for an independent architecture review. The problem
-statement is in [`HANDOFF.md`](HANDOFF.md). Turn diagnostics are deliberately not
-published: they contain real questions and personal context.
+This repository is published for an independent architecture review. The review
+pack is [`REVIEW.md`](REVIEW.md); the diagnostics from real turns are in
+[`logs/`](logs/).
 
 ## Hard constraints
 
@@ -13,8 +13,9 @@ published: they contain real questions and personal context.
   Durable Object daily write quotas.
 - **No paid data providers.** Search runs on free indexes (Exa / Tavily keys
   where present, DuckDuckGo as the keyless fallback).
-- **Two models only, both Flash class.** The stronger model is not wired: it
-  was removed deliberately after the cost discussion.
+- **One model family.** `deepseek-v4.1-flash` on both providers (OpenCode Go and
+  the direct API). The stronger model is not wired: it was removed after the
+  cost discussion.
 - **No spend without approval.**
 
 ## What a turn does
@@ -50,12 +51,12 @@ Decisions are produced once and recorded:
 
 ## Diagnostics
 
-The running system writes one record per turn: the route, the plan, the budget,
-every tool call, every search query and engine, every page read, each model
-call with its model and reasoning effort, and the closing verification. Those
-records live in the deployed database, not in this repository, because they
-contain real questions. `./scripts/export-logs.sh` exports them on the machine
-that owns the deployment.
+`logs/traces.json` and `logs/traces.md` are exported from D1 by
+`./scripts/export-logs.sh`. Each record contains the route, the plan, the
+budget, every tool call, every search query and engine, every page read, each
+model call with its model and reasoning effort, and the closing verification.
+
+The log is capped at 300 turns a day on the free plan and is never pruned.
 
 ## Current known gaps
 
@@ -69,8 +70,9 @@ that owns the deployment.
 
 ## Reviewing
 
-`HANDOFF.md` explains the problem and what is wanted from a review. The modules
-that carry the architecture are the ones listed above. Ask:
+`REVIEW.md` contains the ten modules that carry the architecture, outlines of
+the three large ones, and a written self-assessment. Point a reviewer at that
+file plus `logs/`, and ask:
 
 1. Where does this lose quality compared with a frontier assistant, structurally?
 2. Which decisions belong in code and which are wrongly delegated to the model?

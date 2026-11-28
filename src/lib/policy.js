@@ -27,6 +27,19 @@ const none = (audit, decision, reason = "") => ({
   audit: { ...audit, decision, rejected: reason ? [{ name: audit.proposed, reason }] : [] },
 });
 
+/** Tools the classifier can name explicitly, whatever it called the message. */
+const EXPLICIT_TOOLS = [
+  "flight",
+  "gmail",
+  "market",
+  "math",
+  "calendar",
+  "transit",
+  "map",
+  "document",
+  "image",
+];
+
 function decideCore({ intent, question, context = [], deep = false } = {}) {
   const audit = {
     intent: intent?.intent || "answer",
@@ -78,7 +91,10 @@ function decideCore({ intent, question, context = [], deep = false } = {}) {
       audit: { ...audit, decision: "form_no_tools" },
     };
   }
-  if (intent.intent === "answer" || intent.intent === "clarify") {
+  if (
+    (intent.intent === "answer" || intent.intent === "clarify") &&
+    !EXPLICIT_TOOLS.includes(intent.proposed || "none")
+  ) {
     return none(audit, "answer_directly");
   }
   if (intent.intent === "action") {
@@ -126,9 +142,13 @@ function decideCore({ intent, question, context = [], deep = false } = {}) {
     return none(audit, "follow_up_without_reference", "no active reference for this follow-up");
   }
 
-  if (intent.intent !== "lookup") return none(audit, "answer_directly");
-
   const proposed = intent.proposed || "none";
+  // An explicit tool proposal is the classifier's decision about what the
+  // message needs, even when it called the message an "answer". Requiring
+  // intent lookup here dropped every transit request the model labelled
+  // answer, which then went to the web instead of the route planner.
+  const explicitTool = EXPLICIT_TOOLS.includes(proposed);
+  if (intent.intent !== "lookup" && !explicitTool) return none(audit, "answer_directly");
 
   if (proposed === "flight") {
     const flight =
@@ -203,8 +223,14 @@ function decideCore({ intent, question, context = [], deep = false } = {}) {
   }
 
   if (proposed === "transit") {
-    const from = String(intent.entities?.from || "");
-    const to = String(intent.entities?.to || "");
+    // The classifier often names transit without extracting the two places.
+    // The sentence usually has them, so read the pair rather than handing the
+    // turn to a model that then forgets to call the planner.
+    const pair =
+      /\bfrom\s+(.+?)\s+to\s+(.+?)(?:\s+by\s+[\w ]+)?(?:[?.!]|$)/i.exec(text) ||
+      /\bbetween\s+(.+?)\s+and\s+(.+?)(?:\s+by\s+[\w ]+)?(?:[?.!]|$)/i.exec(text);
+    const from = String(intent.entities?.from || pair?.[1]?.trim() || "");
+    const to = String(intent.entities?.to || pair?.[2]?.trim() || "");
     if (!from || !to) {
       return {
         routed: {

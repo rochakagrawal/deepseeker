@@ -77,10 +77,11 @@ export function looksLikeQuestionnaire(text) {
   const value = String(text || "");
   const numbered = (value.match(/^\s*\d+[.)]\s+/gm) || []).length;
   if (numbered >= 3) return true;
-  if (/\b(questionnaire|screening questions?|answer (?:these|the following) questions|expert network|consultant screening)\b/i.test(value)) {
-    return true;
-  }
-  return (value.match(/\?/g) || []).length >= 3;
+  // Three question marks used to be enough, so a research prompt with three
+  // questions was answered as a form and skipped the search.
+  return /\b(questionnaire|screening questions?|answer (?:these|the following) questions|expert network|consultant screening)\b/i.test(
+    value,
+  );
 }
 
 export function classifyEvidence(question, { routed = null, modelMode = "", intent = null } = {}) {
@@ -109,12 +110,14 @@ export function classifyEvidence(question, { routed = null, modelMode = "", inte
    * that inversion is the difference between "we could not classify it, so we
    * guessed" and "we could not classify it, so we looked".
    */
+  const confident = !Number.isFinite(Number(intent?.confidence)) || Number(intent?.confidence) >= 0.6;
   const selfContained =
     looksLikeQuestionnaire(text) ||
     conversationRecall ||
     (CONTEXT_REQUEST.test(text) && !procedural) ||
     intent?.intent === "form" ||
-    (intent?.intent === "answer" &&
+    (confident &&
+      intent?.intent === "answer" &&
       intent?.requiresExternalData === false &&
       modelMode === "stable" &&
       !procedural &&
@@ -239,7 +242,10 @@ export function assessEvidence(evidence, sources = []) {
   if (domains.length === 0) {
     return { ...base, sufficiency: "unavailable", reason: "no sources were retrieved" };
   }
-  const enough = evidence.mode === "reputation" || evidence.mode === "verification" ? 2 : 1;
+  // Only a current fact is satisfied by one reporting domain. A decision needs
+  // options and risks from more than one place, and so does a reputation or a
+  // truth check.
+  const enough = evidence.mode === "current" ? 1 : 2;
   if (credible.length >= enough) {
     return {
       ...base,

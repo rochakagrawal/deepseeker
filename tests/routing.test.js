@@ -140,12 +140,20 @@ test("a hinted tool reaches the writer's allow-list", () => {
   assert.match(calendar.routed.hint, /calendar_list_events/);
   assert.ok(calendar.routed.delegate.includes("calendar_list_events"));
 
+  // With two places named, the planner runs before the writer and the answer
+  // gets a card. Without them, the model gets the hint and its tool round.
   const transit = decide({
     intent: { intent: "lookup", proposed: "transit" },
     question: "How do I get from Changi to Marina Bay by MRT?",
   });
-  assert.equal(transit.routed.tool, "none");
-  assert.ok(transit.routed.delegate.includes("transit_route"));
+  assert.equal(transit.routed.tool, "transit_route");
+
+  const hinted = decide({
+    intent: { intent: "lookup", proposed: "transit" },
+    question: "Which MRT line goes to the airport?",
+  });
+  assert.equal(hinted.routed.tool, "none");
+  assert.ok(hinted.routed.delegate.includes("transit_route"));
 
   const doc = decide({ intent: { intent: "action", proposed: "document" }, question: "Make a one-page PDF" });
   assert.ok(doc.routed.delegate.includes("create_document"));
