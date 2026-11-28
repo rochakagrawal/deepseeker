@@ -115,8 +115,34 @@ const presentationFor = ({ routed, intent, question }) => {
   return { ...CARD_FOR.text, source: "writer" };
 };
 
+/**
+ * What to search an image engine for.
+ *
+ * "Pictures ?" is a follow up, not a subject: searching it returns stock
+ * photographs of people holding cameras. The subject is what the previous
+ * message was about.
+ */
+export function photoQuery({ question = "", intent = null, context = [] } = {}) {
+  const text = String(question || "").trim();
+  const words = text.split(/\s+/).filter(Boolean);
+  const vague = words.length <= 3 || /^(pictures?|photos?|images?|show me|more|and)\b/i.test(text);
+  const previous = [...(Array.isArray(context) ? context : [])]
+    .reverse()
+    .find((message) => message?.role === "user" && String(message.content || "").trim().length > 3);
+  const topic = String(intent?.topic || "").trim();
+  const chosen = vague
+    ? String(previous?.content || topic || text)
+    : topic || text;
+  return chosen
+    .replace(/^\s*(what|who|where|when|why|how)\s+(is|are|was|were)\s+/i, "")
+    .replace(/\b(pictures?|photos?|images?)\s*(request|please)?\b/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120);
+}
+
 /** The steps the engine runs before the writer is asked to answer. */
-const stepsFor = ({ routed, presentation, question, evidence, intent }) => {
+const stepsFor = ({ routed, presentation, question, evidence, intent, context = [] }) => {
   const steps = [];
   if (routed?.tool && routed.tool !== "none") {
     steps.push({ tool: routed.tool, args: routed.args || {}, why: "routed", required: true });
@@ -159,7 +185,7 @@ const stepsFor = ({ routed, presentation, question, evidence, intent }) => {
   if (presentation.kind === "photo" && !steps.some((step) => step.tool === "image_search")) {
     steps.push({
       tool: "image_search",
-      args: { query: String(routed?.audit?.topic || question || "").slice(0, 120), count: 6 },
+      args: { query: photoQuery({ question, intent, context }), count: 6 },
       why: "presentation",
       required: true,
     });
@@ -250,7 +276,7 @@ export function buildPlan({ intent, routed, question, context = [] } = {}) {
       String(question || ""),
     );
   const denyPersonal = evidence.required && !personalCue;
-  const steps = stepsFor({ routed, presentation, question, evidence, intent });
+  const steps = stepsFor({ routed, presentation, question, evidence, intent, context });
   // A multi-part decision gets a sectioned brief instead of a compact answer.
   // A questionnaire is never a brief: its sections are the user's questions,
   // not an argument to build.

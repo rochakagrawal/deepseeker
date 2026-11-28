@@ -341,3 +341,19 @@ test("the thinking text is collapsed until the reader expands it", async () => {
   // Evidence rows stay visible; only the reasoning text hides.
   assert.match(list, /step\.type === 'thinking' && title && !open \? null :/);
 });
+
+test("an image query is about the subject, not the word Pictures", async () => {
+  // "Pictures ?" searched for "Pictures ?" and returned stock photos of people
+  // holding cameras.
+  const { buildPlan } = await import("../src/lib/plan.js");
+  const plan = buildPlan({
+    intent: { intent: "action", proposed: "image", visual: "photo", topic: "spacex pictures request", confidence: 0.9 },
+    routed: { tool: "none", audit: {} },
+    question: "Pictures ?",
+    context: [{ role: "user", content: "What is spacex" }],
+  });
+  const step = plan.steps.find((entry) => entry.tool === "image_search");
+  assert.ok(step, "image step missing");
+  assert.match(step.args.query, /spacex/i);
+  assert.doesNotMatch(step.args.query, /^Pictures/i);
+});
