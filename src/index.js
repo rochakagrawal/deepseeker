@@ -44,7 +44,7 @@ import { contextMessages } from "./lib/context.js";
 import { ACTION_TOOLS, TOOLKIT } from "./lib/capabilities.js";
 import { assessEvidence, evidenceBrief, looksLikeQuestionnaire } from "./lib/evidence.js";
 import { checkClaims, findContradictions } from "./lib/claims.js";
-import { parseVerification, verificationPrompt, verifyClaimsWithModel } from "./lib/verify.js";
+import { parseVerification, verificationPrompt, verifyClaimsWithModel, verifyCitationsWithModel } from "./lib/verify.js";
 import { traceText } from "./lib/trace.js";
 import { BLOCK_GUIDE } from "./lib/blocks.js";
 import { planEviction } from "./storage.js";
@@ -2814,6 +2814,7 @@ export const STEP_DEPS = {
   checkClaims,
   findContradictions,
   verifyClaimsWithModel,
+  verifyCitationsWithModel,
   verificationPrompt,
   parseVerification,
   dataNote,

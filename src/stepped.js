@@ -300,6 +300,39 @@ function citationNoteFor(state) {
   ].join("\n");
 }
 
+/**
+ * The sentences that carry a citation, paired with the page each names.
+ *
+ * The research text marks every page with a "--- URL ---" heading, so the page
+ * a marker refers to can be recovered exactly, not guessed from the topic.
+ */
+export function collectCitationEntries(text, evidenceText, sources) {
+  const pages = new Map();
+  for (const chunk of String(evidenceText || "").split(/\n\n(?=--- )/)) {
+    const match = /^--- (\S+)/.exec(chunk);
+    if (!match) continue;
+    const url = match[1].replace(/[),.;]+$/, "");
+    if (!pages.has(url)) pages.set(url, chunk);
+  }
+  const entries = [];
+  const seen = new Set();
+  const sentenceRe = /[^.!?\n]*\[\[\d{1,2}\]\][^.!?\n]*[.!?]?/g;
+  let match;
+  while ((match = sentenceRe.exec(text)) && entries.length < 6) {
+    const sentence = match[0].trim();
+    const number = Number((sentence.match(/\[\[(\d{1,2})\]\]/) || [])[1]);
+    const url = sources[number - 1];
+    if (!url) continue;
+    const key = `${number}|${sentence}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const page = pages.get(url);
+    if (!page) continue;
+    entries.push({ number, sentence, url, text: page });
+  }
+  return entries;
+}
+
 const CARD_FENCE =
   /```(timeline|flow|place|gallery|chart|mermaid|infographic|spec|flight|transit|map|hours|stat)\b[\s\S]*?```/g;
 
@@ -2342,6 +2375,40 @@ async function writeStep(state, io, deps) {
       }
     }
     answer.text = deps.withMapBlock(`${state.cardPrefix || ""}${answer.text}`, state.mapBlocks, state.flightBlocks, state.specBlocks, state.transitBlocks);
+    // A marker means "this sentence came from that page". Check it against the
+    // page before the reader sees it: a marker the page does not support is
+    // removed, so a citation is evidence, not decoration.
+    const citationEntries = collectCitationEntries(answer.text, state.evidenceText, state.sources);
+    if (citationEntries.length > 0 && typeof deps.verifyCitationsWithModel === "function") {
+      const checked = await deps.verifyCitationsWithModel(io.env, { entries: citationEntries });
+      if (checked) {
+        state.citationCheck = checked;
+        pushEvent(state.trace, {
+          kind: "note",
+          note: `citations checked: ${citationEntries.length}, unsupported ${
+            checked.citations.filter((entry) => entry.verdict !== "supported").length
+          }`,
+        });
+        const unsupported = new Set(
+          checked.citations.filter((entry) => entry.verdict !== "supported").map((entry) => entry.index),
+        );
+        if (unsupported.size > 0) {
+          pushEvent(state.trace, {
+            kind: "note",
+            note: `${unsupported.size} citation(s) removed: the page did not support the sentence`,
+          });
+          answer.text = [...unsupported]
+            .map((index) => citationEntries[index])
+            .filter(Boolean)
+            .reduce(
+              (text, entry) => text.split(`[[${entry.number}]]`).join(""),
+              answer.text,
+            );
+        }
+      } else {
+        pushEvent(state.trace, { kind: "note", note: "citation check unavailable" });
+      }
+    }
     // [[2]] becomes a small linked [2]; a marker that leaked into a card is
     // removed, because card JSON is printed, not parsed as prose.
     const linked = stripCitationsFromCards(linkCitations(answer.text, state.sources));
@@ -2398,14 +2465,6 @@ async function writeStep(state, io, deps) {
     // The card is the answer; the prose is capped so a card cannot arrive with
     // a page of text under it. A word budget in the prompt is a request, so the
     // guarantee is applied here, with the same reset the markup cleanup uses.
-    // Deterministic verification: did the answer contain what the plan said it
-    // must? A missing required card is recorded, not guessed at.
-    if (state.plan && typeof deps.verifyAnswer === "function") {
-      state.verification = deps.verifyAnswer(state.plan, answer.text);
-      if (!state.verification.ok) {
-        console.log("plan verification:", JSON.stringify(state.verification.missing));
-      }
-    }
 
     // Which numeric claims are actually present in the evidence? Recorded for
     // the audit; a number with no support is a signal, not a falsehood.
@@ -2546,6 +2605,17 @@ async function writeStep(state, io, deps) {
         type: "delta",
         text: `\n\n\`\`\`spec\n${state.specBlocks[state.specBlocks.length - 1]}\n\`\`\``,
       });
+    }
+
+    // Deterministic verification: did the answer contain what the plan said it
+    // must? It runs after the block appends above, because an engine-supplied
+    // card (a photo's place and gallery, a flight, a map) is part of the answer
+    // too; checking first recorded a delivered card as missing.
+    if (state.plan && typeof deps.verifyAnswer === "function") {
+      state.verification = deps.verifyAnswer(state.plan, answer.text);
+      if (!state.verification.ok) {
+        console.log("plan verification:", JSON.stringify(state.verification.missing));
+      }
     }
 
     const seconds = Math.max(1, Math.round((Date.now() - state.startedAt) / 1000));

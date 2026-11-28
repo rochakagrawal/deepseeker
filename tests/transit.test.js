@@ -166,4 +166,13 @@ test("image results become cards even when the writer forgets them", () => {
   // Both card fences are appended when the answer lacks them.
   assert.match(stepped, /block\.lang/);
   assert.match(stepped, /const fence =/);
+  // Verification runs after those appends: a photo turn whose cards came from
+  // the engine was recorded as missing both, because the check ran first.
+  const appended = stepped.indexOf("for (const block of state.photoBlocks");
+  const verified = stepped.indexOf("deps.verifyAnswer(state.plan, answer.text)");
+  assert.ok(appended > 0 && verified > 0, "both the append and the check must exist");
+  assert.ok(
+    verified > appended,
+    "the answer must be verified after engine-supplied cards are appended",
+  );
 });

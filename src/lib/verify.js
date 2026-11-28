@@ -116,3 +116,84 @@ async function verifyClaimsWithModelUnsafe(env, { answer, evidence, fetchImpl = 
   }
   return null;
 }
+
+/**
+ * Per-citation checking: does the page a sentence cites actually say it?
+ *
+ * The inline [n] is the writer's attribution. Without this, it is a claim about
+ * a source, not evidence of one. Each cited sentence is compared with the text
+ * of the page it names; a marker that the page does not support is removed.
+ */
+const CITATION_VERDICTS = ["supported", "unsupported", "contradicted"];
+
+export function parseCitationVerification(raw) {
+  const match = /\{[\s\S]*\}/.exec(String(raw || ""));
+  if (!match) return null;
+  try {
+    const parsed = JSON.parse(match[0]);
+    if (!Array.isArray(parsed.citations)) return null;
+    const citations = parsed.citations.flatMap((entry) => {
+      const index = Number(entry?.index);
+      const verdict = String(entry?.verdict || "").toLowerCase().trim();
+      if (!Number.isFinite(index) || !CITATION_VERDICTS.includes(verdict)) return [];
+      return [{ index, verdict, reason: String(entry?.reason || "").slice(0, 160) }];
+    });
+    return citations.length > 0 ? { citations } : null;
+  } catch {
+    return null;
+  }
+}
+
+export const citationPrompt = (entries) =>
+  [
+    "You are a strict citation checker. For each claim, decide whether the page text supports it.",
+    "supported: the page states the same fact, in any wording.",
+    "unsupported: the page does not establish it.",
+    "contradicted: the page says otherwise.",
+    "Use only the page text. Do not use outside knowledge.",
+    'Return JSON only: {"citations":[{"index":0,"verdict":"supported|unsupported|contradicted","reason":"short"}]}',
+    "",
+    ...entries.map(
+      (entry, index) =>
+        `CITATION ${index}\nSOURCE: ${entry.url}\nPAGE TEXT:\n${String(entry.text || "").slice(0, 1800)}\nCLAIM: ${entry.sentence}`,
+    ),
+  ].join("\n\n");
+
+async function verifyCitationsUnsafe(env, { entries, fetchImpl = fetch } = {}) {
+  const key = String(env?.GROQ_API_KEY || "").trim();
+  if (!key || !Array.isArray(entries) || entries.length === 0) return null;
+  for (const model of GROQ_MODELS) {
+    try {
+      const response = await fetchImpl("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+        body: JSON.stringify({
+          model,
+          messages: [{ role: "user", content: citationPrompt(entries) }],
+          temperature: 0,
+          max_tokens: 900,
+        }),
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!response.ok) continue;
+      const body = await response.json();
+      const parsed = parseCitationVerification(body?.choices?.[0]?.message?.content || "");
+      if (parsed) return parsed;
+    } catch {
+      // Try the next model; a null answer means "not checked", not "verified".
+    }
+  }
+  return null;
+}
+
+export async function verifyCitationsWithModel(env, options = {}) {
+  try {
+    return await verifyCitationsUnsafe(env, options);
+  } catch (error) {
+    console.log(
+      "citation verification crashed:",
+      error instanceof Error ? error.message : String(error),
+    );
+    return null;
+  }
+}

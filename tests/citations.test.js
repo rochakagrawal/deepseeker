@@ -65,3 +65,38 @@ test("the numbered source list is kept even when the body cites inline", () => {
   assert.doesNotMatch(block, /\]\\\(https\?:/);
   assert.match(block, /!\/\\nSources:\\n\\d\+\\\. \//);
 });
+
+test("a citation is paired with the page text it names", async () => {
+  const { collectCitationEntries } = await import("../src/stepped.js");
+  const evidence = [
+    "--- https://a.test (A) ---",
+    "The UK left the EU in 2020.",
+    "",
+    "--- https://b.test (B) ---",
+    "The UK starts the output floor in 2027.",
+  ].join("\n");
+  const entries = collectCitationEntries(
+    "The UK starts in 2027 [[2]]. It left in 2020 [[1]].",
+    evidence,
+    ["https://a.test", "https://b.test"],
+  );
+  assert.equal(entries.length, 2);
+  assert.equal(entries[0].url, "https://b.test");
+  assert.match(entries[0].text, /starts the output floor in 2027/);
+  assert.equal(entries[1].url, "https://a.test");
+});
+
+test("the citation checker parses verdicts and never invents support", async () => {
+  const { parseCitationVerification, citationPrompt } = await import("../src/lib/verify.js");
+  const parsed = parseCitationVerification(
+    '{"citations":[{"index":0,"verdict":"contradicted","reason":"says 2025"},{"index":1,"verdict":"supported","reason":"same"}]}',
+  );
+  assert.equal(parsed.citations[0].verdict, "contradicted");
+  assert.equal(parsed.citations[1].verdict, "supported");
+  assert.equal(parseCitationVerification("not json"), null);
+  const prompt = citationPrompt([
+    { url: "https://x.test", text: "The rate is 9%.", sentence: "The rate is 9% [1]." },
+  ]);
+  assert.match(prompt, /The rate is 9%/);
+  assert.match(prompt, /supported/);
+});
