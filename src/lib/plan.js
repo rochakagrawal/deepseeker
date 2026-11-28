@@ -65,6 +65,13 @@ const presentationFor = ({ routed, intent, question }) => {
   }
 
   const text = text0;
+  // A physical thing — a fruit, an animal, a dish, a building — is answered
+  // better with a photograph. The classifier already says physical; using that
+  // is cheaper and more reliable than a list of nouns. "What is durian" was
+  // answered in fifty two words and no picture.
+  if (intent?.subject === "physical") {
+    return { ...CARD_FOR.photo, source: "engine" };
+  }
   // The classifier's visual verdict comes first: it read the sentence, the
   // regexes only read words. These branches are the fallback for when the
   // model said nothing useful, which is common on short or ambiguous asks.

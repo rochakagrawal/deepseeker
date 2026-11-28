@@ -941,6 +941,10 @@ async function routeStep(state, io, deps) {
             ? routed.delegate
             : []),
         ...(state.visualVerdict === "photo" ? ["image_search"] : []),
+        // Whatever the plan says it will run. A photo presentation plans an
+        // image_search step, and without its tool on this list the engine
+        // skipped the step and the answer came back as text.
+        ...(Array.isArray(state.plan?.steps) ? state.plan.steps.map((step) => step.tool) : []),
         ...forced,
       ])
     : new Set([...turn.tools.map((tool) => tool.function?.name).filter(Boolean), ...forced]);

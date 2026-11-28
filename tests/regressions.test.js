@@ -305,3 +305,15 @@ test("the view does not jump when a streamed answer finishes", async () => {
   assert.match(list, /if \(!streamingRef\.current && userScrolledRef\.current\) \{/);
   assert.match(list, /if \(messages\.at\(-1\)\?\.role === 'user'\) \{/);
 });
+
+test("a physical thing gets a photograph", () => {
+  // "What is durian" was answered with text only: the photo rule knew about
+  // landmarks and explicit "show me", not about the classifier's subject.
+  const plan = buildPlan({
+    intent: { intent: "answer", proposed: "none", subject: "physical", evidence: "stable", confidence: 0.9 },
+    routed: { tool: "none", audit: {} },
+    question: "What is durian",
+  });
+  assert.equal(plan.presentation.kind, "photo");
+  assert.ok(plan.steps.some((step) => step.tool === "image_search"));
+});
