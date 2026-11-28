@@ -7,6 +7,7 @@ node_modules/
 dist-app/
 webapp/dist/
 webapp/node_modules/
+desktop/build/
 
 # Cloudflare state
 .wrangler/
@@ -24,6 +25,8 @@ media/
 *.pdf
 *.png
 !icon-*.png
+# The Mac app's icon set is source, not a screenshot.
+!desktop/AppIcon.iconset/*.png
 
 # Never publish diagnostics: they contain real questions.
 logs/

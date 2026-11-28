@@ -240,6 +240,34 @@ export function buildPlan({ intent, routed, question, context = [], images = 0 }
   // The intent travels too: "is this positively about this conversation or
   // settled knowledge?" is a judgement only the classifier can make.
   const evidence = classifyEvidence(question, { routed, modelMode: intent?.evidence, intent });
+  /**
+   * The plan may not contradict the route.
+   *
+   * Policy already decided that this turn can be answered directly, and for a
+   * follow-up that it refers to what was just said. The evidence layer used to
+   * add a required web check on top of that decision — the follow-up "how do
+   * you know this is related to the Grace Neary survey?" was sent to the
+   * internet, which returned four unrelated women with that name, while Gmail,
+   * where the link actually lived, was denied as an irrelevant personal tool.
+   *
+   * A conversational turn is answered from the conversation and the tools that
+   * produced it. Every tool the user has switched on stays available; the
+   * writer may look again if it decides it needs to.
+   */
+  const noToolRouted = !routed?.tool || routed.tool === "none";
+  const conversational = intent?.intent === "clarify" || intent?.intent === "follow_up";
+  if (noToolRouted && conversational) {
+    Object.assign(evidence, {
+      mode: "stable",
+      required: false,
+      lightweight: false,
+      freshness: "none",
+      citationRequired: false,
+      crossVerification: false,
+      claimsToVerify: [],
+      minimumEvidence: "any",
+    });
+  }
   let presentation = presentationFor({ routed, intent, question, hasImages: Number(images) > 0 });
   // A trust question is an evidence question, not a picture question.
   const trustQuestion = evidence.mode === "reputation" || evidence.mode === "verification";

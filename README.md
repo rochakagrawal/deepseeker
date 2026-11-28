@@ -68,6 +68,16 @@ The log is capped at 300 turns a day on the free plan and is never pruned.
 4. Prompt over-specification still exists in the brief instructions, though it
    has been trimmed.
 
+## The Mac panel
+
+`desktop/` is the macOS wrapper: one Swift file compiled by `build.sh` into a
+menu-bar app that opens the same web app in quick mode, with a floating panel.
+It is part of this repository so the app and the engine share one history.
+
+```sh
+cd desktop && ./build.sh && open build/DeepSeeker.app
+```
+
 ## Reviewing
 
 `REVIEW.md` contains the ten modules that carry the architecture, outlines of
@@ -85,5 +95,10 @@ file plus `logs/`, and ask:
 ```
 
 Exports the newest turns into `logs/`, commits, and pushes to
-`origin/main` (private repository). The copy on GitHub is the copy a reviewer
-reads; a change that is only local is not published.
+`origin/main` (private repository). It then rebuilds the public source-only
+repository, `github.com/rochakagrawal/deepseeker`, from the same tree and
+pushes that too, so the two never drift.
+
+The public copy omits `logs/` and the review bundle: both contain real
+questions. Everything else — source, tests, desktop app, documentation — is
+the same.

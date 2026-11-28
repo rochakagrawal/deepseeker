@@ -285,3 +285,47 @@ test("an attached picture is the subject, not a reason to fetch photographs", ()
   });
   assert.equal(asked.presentation.kind, "photo");
 });
+
+test("the plan may not add a web check the route decided against", () => {
+  // The user pasted a Third Bridge subject line and asked whether the payment
+  // had arrived. The follow-up — "how do you know this is related?" — was sent
+  // to the web, which returned four unrelated women named Grace Neary, while
+  // Gmail (where the link actually was) was denied. Policy had already said
+  // "answer directly": the evidence layer must not overrule it.
+  const questions = [
+    "How do you know this is related to the Grace Neary survey?",
+    "Which invitation are you referring to? I am referring to a survey I sent you in the subject line.",
+  ];
+  for (const question of questions) {
+    // The classifier called both clarify, but named the evidence verification —
+    // that verdict used to override the conversation and start a web search.
+    const intent = {
+      intent: "clarify",
+      proposed: "none",
+      requiresExternalData: true,
+      evidence: "verification",
+      confidence: 0.9,
+    };
+    const { routed } = decide({ intent, question });
+    const plan = buildPlan({ intent, routed, question });
+    assert.equal(routed.tool, "none", question);
+    assert.equal(plan.evidence.required, false, question);
+    assert.equal(plan.evidence.mode, "stable", question);
+    assert.equal(plan.steps.some((step) => step.tool === "research"), false, question);
+    assert.equal(plan.tools.deny.includes("gmail_search"), false, question);
+  }
+
+  // A trust question about a thing in the world still checks the web.
+  const claim = "Is this survey legit?";
+  const trusting = {
+    intent: "answer",
+    proposed: "none",
+    requiresExternalData: false,
+    evidence: "verification",
+    confidence: 0.9,
+  };
+  const { routed } = decide({ intent: trusting, question: claim });
+  const checked = buildPlan({ intent: trusting, routed, question: claim });
+  assert.equal(checked.evidence.mode, "verification");
+  assert.equal(checked.steps.some((step) => step.tool === "research"), true);
+});

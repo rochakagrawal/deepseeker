@@ -154,8 +154,13 @@ export function classifyEvidence(question, { routed = null, modelMode = "", inte
   // The default is "current": a fast single-page check, not a deep survey.
 
   // The classifier may name a trust or decision question; it may not talk a
-  // checkable question back down to settled knowledge.
-  if (["reputation", "verification", "decision"].includes(modelMode)) mode = modelMode;
+  // checkable question back down to settled knowledge. It may not overrule the
+  // turn type either: a follow-up or a clarifying question is answered from
+  // this conversation, and a label of "verification" on it sent the previous
+  // answer's own subject to the web.
+  if (!inConversation && ["reputation", "verification", "decision"].includes(modelMode)) {
+    mode = modelMode;
+  }
   const required = mode !== "stable";
   const officialDomain = (text.match(DOMAIN) || [""])[0].toLowerCase() || "";
 

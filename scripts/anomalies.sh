@@ -10,7 +10,8 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 
 LIMIT="${1:-100}"
-WRANGLER="${WRANGLER:-/Users/rochakandshagun/Vibe/repos/Vibe-website/VibeEntitlements/node_modules/.bin/wrangler}"
+source "$(dirname "$0")/wrangler-bin.sh"
+WRANGLER="$(wrangler_bin)"
 
 "$WRANGLER" d1 execute deepseeker-sync --remote --json \
   --command "select turn_id, question, created_at, json from trace_log order by created_at desc limit ${LIMIT}" \

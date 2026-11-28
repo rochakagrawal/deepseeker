@@ -14,7 +14,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 LIMIT="${1:-100}"
-WRANGLER="${WRANGLER:-/Users/rochakandshagun/Vibe/repos/Vibe-website/VibeEntitlements/node_modules/.bin/wrangler}"
+# wrangler lives somewhere different on every machine; this finds it.
+source "$(dirname "$0")/wrangler-bin.sh"
+WRANGLER="$(wrangler_bin)"
 mkdir -p logs
 
 "$WRANGLER" d1 execute deepseeker-sync --remote --json \

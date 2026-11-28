@@ -10,7 +10,8 @@
 
 set -e
 cd "$(dirname "$0")"
-WRANGLER="/Users/rochakandshagun/Vibe/repos/Vibe-website/VibeEntitlements/node_modules/.bin/wrangler"
+source scripts/wrangler-bin.sh
+WRANGLER="$(wrangler_bin)"
 
 read_secret() {
   local name="$1" value="" char

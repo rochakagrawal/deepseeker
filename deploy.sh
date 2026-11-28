@@ -15,9 +15,11 @@ if [ -f webapp/package.json ]; then
   cp -R webapp/dist/. dist-app/app/
 fi
 
-WRANGLER="${WRANGLER:-/Users/rochakandshagun/Vibe/repos/Vibe-website/VibeEntitlements/node_modules/.bin/wrangler}"
+# wrangler lives somewhere different on every machine; this finds it.
+source scripts/wrangler-bin.sh
+WRANGLER="$(wrangler_bin)"
 if [ ! -x "$WRANGLER" ]; then
-  echo "wrangler not found at $WRANGLER — set WRANGLER=/path/to/wrangler" >&2
+  echo "wrangler not found: $WRANGLER" >&2
   exit 1
 fi
 

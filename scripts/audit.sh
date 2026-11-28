@@ -88,6 +88,12 @@ EOF
 echo "9. No retired provider ids"
 grep -rEq "model[^\n]*\"(llama-3.3-70b-versatile|qwen/qwen3-32b|deepseek-v4-pro)\"" src --include=*.js && fail "a retired model id is used" || pass "no retired ids used"
 
+echo "10. A checkout works on a machine that is not this one"
+# Absolute home paths in scripts tied every deploy and log export to one Mac.
+# A clone elsewhere could not even find wrangler.
+homes=$(grep -rn "/Users/" scripts/ *.sh 2>/dev/null | grep -v "scripts/wrangler-bin.sh" | wc -l | tr -d ' ')
+[ "$homes" = "0" ] && pass "no absolute home paths in scripts" || fail "$homes absolute home path(s) in scripts"
+
 echo
 if [ "$failures" -gt 0 ]; then
   echo "$failures check(s) failed"
