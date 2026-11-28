@@ -728,6 +728,7 @@ async function routeStep(state, io, deps) {
     ? null
     : await deps.routeQuestion(io.env, question.content, turn.context, {
         deep: turn.deepResearch,
+        images: Array.isArray(turn.resolved?.parts) ? turn.resolved.parts.length : 0,
       });
   // The engine does not decide: policy has already checked flight evidence, a
   // form, a follow-up reference and every required parameter. If the classifier

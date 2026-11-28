@@ -49,8 +49,12 @@ const diagramRequest = (text) =>
  * `source` says who supplies the data: the engine pre-runs it, or the writer
  * composes it. A required presentation with `engine` source is guaranteed.
  */
-const presentationFor = ({ routed, intent, question }) => {
+const presentationFor = ({ routed, intent, question, hasImages = false }) => {
   const text0 = String(question || "");
+  // Does the sentence ask for a picture, rather than merely mention one?
+  const visualAsk = /\b(draw|show|design|create|make|build|render|produce|sketch|visuali[sz]e|diagram|chart|plot|map out|illustrate)\b/i.test(
+    text0,
+  );
   // A questionnaire is answered as text even if the router wanted a card.
   if (looksLikeQuestionnaire(text0)) return { ...CARD_FOR.text, source: "writer" };
   const kind = routed?.tool;
@@ -65,6 +69,13 @@ const presentationFor = ({ routed, intent, question }) => {
   }
 
   const text = text0;
+  // The attachment is the subject of this turn, so its picture is already here.
+  // "What the hell do I remove this stupid card?" over a screenshot of a Chinese
+  // payment sheet used to be read as "photographs of card removal": an image
+  // search on the words, a gallery of whatever the keywords matched (Apple Pay
+  // screens, a shop front, moving cars) and a place card. Reading the
+  // attachment is the answer; the words name no subject to photograph.
+  if (hasImages && !visualAsk) return { ...CARD_FOR.text, source: "writer" };
   // A physical thing — a fruit, an animal, a dish, a building — is answered
   // better with a photograph. The classifier already says physical; using that
   // is cheaper and more reliable than a list of nouns. "What is durian" was
@@ -98,9 +109,6 @@ const presentationFor = ({ routed, intent, question }) => {
   // A word is not a request. "The architecture spans three regions" in a pasted
   // background used to force a diagram the writer never drew, and the verifier
   // then failed the turn. A visual answer needs a verb that asks for one.
-  const visualAsk = /\b(draw|show|design|create|make|build|render|produce|sketch|visuali[sz]e|diagram|chart|plot|map out|illustrate)\b/i.test(
-    text,
-  );
   const pastedBackground = text.length > 800;
   if (!pastedBackground && visualAsk) {
     if (infographicRequest(text)) return { ...CARD_FOR.infographic, source: "writer" };
@@ -228,11 +236,11 @@ const proseFor = (presentation) => {
  * Build the plan. `decide()` remains the policy authority; this shapes its
  * answer into the contract the engine and renderer read.
  */
-export function buildPlan({ intent, routed, question, context = [] } = {}) {
+export function buildPlan({ intent, routed, question, context = [], images = 0 } = {}) {
   // The intent travels too: "is this positively about this conversation or
   // settled knowledge?" is a judgement only the classifier can make.
   const evidence = classifyEvidence(question, { routed, modelMode: intent?.evidence, intent });
-  let presentation = presentationFor({ routed, intent, question });
+  let presentation = presentationFor({ routed, intent, question, hasImages: Number(images) > 0 });
   // A trust question is an evidence question, not a picture question.
   const trustQuestion = evidence.mode === "reputation" || evidence.mode === "verification";
   if (trustQuestion && presentation.kind === "photo") {

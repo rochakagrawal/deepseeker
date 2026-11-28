@@ -26,7 +26,10 @@ test("deep research keeps the search tools for the rest of the turn", () => {
 });
 
 test("the router is told the mode, so its choice can follow it", () => {
-  assert.match(engine, /deps\.routeQuestion\(io\.env, question\.content, turn\.context, \{\s*deep: turn\.deepResearch,?\s*\}\)/);
+  // The mode travels, and so does the attachment count: a plan must know a
+  // picture is already attached before it asks for photographs of the words.
+  assert.match(engine, /deps\.routeQuestion\(io\.env, question\.content, turn\.context, \{[\s\S]{0,160}deep: turn\.deepResearch/);
+  assert.match(engine, /images: Array\.isArray\(turn\.resolved\?\.parts\)/);
   assert.match(engine, /async function routeQuestion\(env, question, context = \[\], options = \{\}\)/);
   // Deep mode is a policy input now: the classifier says the request needs the
   // web, and the policy asks for the deeper packet.

@@ -2572,7 +2572,9 @@ async function routeQuestion(env, question, context = [], options = {}) {
   });
   // One plan per turn: the engine, writer and verifier read this, not the
   // scattered fields of `routed`.
-  const plan = buildPlan({ intent, routed, question, context });
+  // How many pictures the user attached. The plan needs it: an attached image
+  // is the subject, not a request to go and fetch photographs of the words.
+  const plan = buildPlan({ intent, routed, question, context, images: Number(options.images) || 0 });
   return { ...routed, model, audit, plan };
 }
 

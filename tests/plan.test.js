@@ -252,3 +252,36 @@ test("a pasted questionnaire is answered, not turned into a brief or a diagram",
   });
   assert.equal(drawn.presentation.kind, "diagram");
 });
+
+test("an attached picture is the subject, not a reason to fetch photographs", () => {
+  // The classifier saw a card in a Chinese payment screenshot and said "photo".
+  // Read as a search, that meant photographs of "card removal": a gallery of
+  // Apple Pay screens, a shop front and moving cars, plus a place card.
+  const question = "What the hell do I remove this stupid card? I cannot say Chinese.";
+  const intent = {
+    intent: "clarify",
+    proposed: "none",
+    subject: "physical",
+    visual: "photo",
+    requiresExternalData: false,
+    evidence: "stable",
+  };
+  const { routed } = decide({ intent, question });
+  const attached = buildPlan({ intent, routed, question, images: 1 });
+  assert.equal(attached.presentation.kind, "text");
+  assert.equal(attached.presentation.required, false);
+  assert.equal(attached.steps.some((step) => step.tool === "image_search"), false);
+
+  // The same verdict without an attachment still asks for the photograph.
+  const alone = buildPlan({ intent, routed, question });
+  assert.equal(alone.presentation.kind, "photo");
+
+  // An explicit ask for a picture survives the attachment guard.
+  const asked = buildPlan({
+    intent,
+    routed,
+    question: "Show me a picture of this fruit.",
+    images: 1,
+  });
+  assert.equal(asked.presentation.kind, "photo");
+});
