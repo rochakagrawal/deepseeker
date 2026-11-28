@@ -288,6 +288,7 @@ export const MessageList = ({
       }
       stickyRef.current = false
       measureArrows()
+      userScrolledRef.current = false
       return
     }
     // 新消息（发出提问、回答到达）：把最后一条提问定位到视口顶部，回答在它
@@ -298,6 +299,12 @@ export const MessageList = ({
     // 停在回答的开头，而不是又一次回到那个 offsetTop=0 的问题上。
     const el = scrollRef.current
     if (el) {
+      // The reader scrolled while the answer was streaming. Nothing below may
+      // move the view now: that is the jerk back to the top of the answer.
+      if (!streamingRef.current && userScrolledRef.current) {
+        measureArrows()
+        return
+      }
       const questions = [...el.querySelectorAll<HTMLElement>('[data-message-role="user"]')]
       const answers = [...el.querySelectorAll<HTMLElement>('[data-message-role="assistant"]')]
       const lastQuestion = questions.at(-1)
@@ -344,9 +351,13 @@ export const MessageList = ({
     // 键盘开着时保持跟随，回答继续生成也留在可见区域；键盘关着时沿用
     // 原来的规则（问题置顶，回答向下展开，视图不动）。
     stickyRef.current = document.body.classList.contains('keyboard-open')
-    userScrolledRef.current = false
+    // Only a new question starts a new turn. Clearing this when the answer
+    // finished was what let the completion effect scroll back to the start.
+    if (messages.at(-1)?.role === 'user') {
+      userScrolledRef.current = false
+    }
     measureArrows()
-  }, [session.id, lastMessageId, scrollToBottom, measureArrows])
+  }, [session.id, lastMessageId, streaming, messages, scrollToBottom, measureArrows])
 
   useEffect(closeSearchPanel, [session.id, lastMessageId])
 

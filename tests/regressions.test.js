@@ -300,3 +300,15 @@ test("a flight with no airline code asks instead of searching", async () => {
   assert.equal(plan.evidence.required, false);
   assert.equal(plan.steps.length, 0);
 });
+
+test("the view does not jump when a streamed answer finishes", async () => {
+  // On iOS the reader scrolls down while the answer streams, and the
+  // completion pass scrolled back to the start of the answer.
+  const { readFileSync } = await import("node:fs");
+  const list = readFileSync(
+    new URL("../webapp/src/components/messages/MessageList.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(list, /if \(!streamingRef\.current && userScrolledRef\.current\) \{/);
+  assert.match(list, /if \(messages\.at\(-1\)\?\.role === 'user'\) \{/);
+});
