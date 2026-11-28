@@ -18,6 +18,26 @@ globalThis.fetch = async (input, init = {}) => {
   const url = typeof input === "string" ? input : input.url;
   if (!url.includes("deepseek.com")) throw new Error(`unscripted: ${url}`);
   const body = JSON.parse(init.body);
+  // The router's last resort is this same API with thinking disabled and no
+  // tools. It is not part of the retry script, so answer it directly.
+  if (body.thinking?.type === "disabled" && !body.tools && (body.max_tokens || 0) <= 500) {
+    return json({
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify({
+            intent: "answer",
+            proposed: "none",
+            requires_external_data: false,
+            evidence: "stable",
+            visual: "none",
+            confidence: 0.9,
+            topic: "test",
+          }),
+        },
+      ],
+    });
+  }
   attempts.push(body.reasoning_effort ?? "(none)");
   if (!failed) {
     failed = true;

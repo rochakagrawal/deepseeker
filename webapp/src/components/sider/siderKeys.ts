@@ -28,3 +28,20 @@ export const closeSiderKeys = () => {
 /** ↑/↓：一次一行，到两端就停住，不循环。 */
 export const moveSiderKeys = (delta: number, count: number) =>
   useSiderKeys.setState((state) => ({ index: clamp(state.index + delta, count) }))
+
+/**
+ * The order the sidebar actually renders, pinned first then the date groups.
+ *
+ * The keyboard used to index the raw `sessions` array, which is not that order:
+ * one pinned conversation in front was enough to make Enter open the row below
+ * the highlight. The Sider publishes this list and the keyboard reads it, so
+ * there is one order.
+ */
+export const useSiderOrder = create<{ ids: string[] }>(() => ({ ids: [] }))
+
+export const setSiderOrder = (ids: string[]) => {
+  const next = ids || []
+  const current = useSiderOrder.getState().ids
+  if (current.length === next.length && current.every((id, index) => id === next[index])) return
+  useSiderOrder.setState({ ids: next })
+}

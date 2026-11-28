@@ -209,3 +209,19 @@ test("a build or buy question is a decision even without the classifier", async 
   assert.equal(evidence.mode, "decision");
   assert.equal(evidence.required, true);
 });
+
+test("Enter opens the highlighted row, not one below it", async () => {
+  // The sidebar renders pinned first, then the date groups. The keyboard
+  // indexed the raw sessions array, so a pinned conversation in front shifted
+  // every Enter by one row.
+  const { readFileSync } = await import("node:fs");
+  const app = readFileSync(new URL("../webapp/src/app/App.tsx", import.meta.url), "utf8");
+  const keys = readFileSync(
+    new URL("../webapp/src/components/sider/siderKeys.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(keys, /useSiderOrder/);
+  assert.match(app, /useSiderOrder\.getState\(\)\.ids/);
+  assert.match(app, /const targetId = order\[useSiderKeys\.getState\(\)\.index\]/);
+  assert.doesNotMatch(app, /sessions\[useSiderKeys\.getState\(\)\.index\]/);
+});

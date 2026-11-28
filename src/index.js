@@ -2453,7 +2453,54 @@ async function classifyWithModel(env, prompt) {
     }
   }
   const fallback = await geminiRoute(env, prompt);
-  return fallback ? { raw: fallback, model: "gemini-3.5-flash-lite" } : null;
+  if (fallback) return { raw: fallback, model: "gemini-3.5-flash-lite" };
+  // Last resort, and the only paid one: the direct DeepSeek API with thinking
+  // off. The Go gateway keeps thinking on and never emits content inside a
+  // routing budget (measured), but this endpoint respects the switch.
+  return classifyWithDirect(env, prompt);
+}
+
+/**
+ * The classifier on DeepSeek's own API, thinking disabled.
+ *
+ * Anthropic-compatible: one user message, no tools, no stream, and
+ * `thinking: {type: "disabled"}` so the whole budget goes to the JSON verdict.
+ */
+async function classifyWithDirect(env, prompt) {
+  const key = String(env?.DEEPSEEK_API_KEY || "").trim();
+  if (!key) return null;
+  try {
+    const response = await fetch("https://api.deepseek.com/anthropic/v1/messages", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-api-key": key,
+        "anthropic-version": "2023-06-01",
+      },
+      body: JSON.stringify({
+        model: "deepseek-flash",
+        max_tokens: 400,
+        messages: [{ role: "user", content: prompt }],
+        thinking: { type: "disabled" },
+        stream: false,
+      }),
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!response.ok) {
+      console.log(`direct route failed: ${response.status} ${(await response.text().catch(() => "")).slice(0, 160)}`);
+      return null;
+    }
+    const body = await response.json();
+    const raw = (body?.content || [])
+      .filter((block) => block?.type === "text")
+      .map((block) => String(block.text || ""))
+      .join("\n")
+      .trim();
+    return raw ? { raw, model: "deepseek-flash" } : null;
+  } catch (error) {
+    console.log("direct route threw:", error instanceof Error ? error.message : String(error));
+    return null;
+  }
 }
 
 /**
@@ -2521,7 +2568,7 @@ async function routeQuestion(env, question, context = [], options = {}) {
   if (!classified) {
     classified = await Promise.race([
       classifyWithModel(env, intentPrompt(question, recent)),
-      new Promise((resolve) => setTimeout(() => resolve(null), 2500)),
+      new Promise((resolve) => setTimeout(() => resolve(null), 4000)),
     ]);
     // Only a real verdict is stored: caching the absence of one would freeze a
     // transient failure into a day of heuristics.
@@ -3925,7 +3972,7 @@ export default {
           return { name, ms: Date.now() - started, error: error instanceof Error ? error.message : String(error) };
         }
       };
-      const report = { question, groq: [], gemini: [], go: null };
+      const report = { question, groq: [], gemini: [], direct: null };
 
       const groqKey = String(env.GROQ_API_KEY || "").trim();
       for (const model of ["qwen/qwen3.8-27b", "openai/gpt-oss-120b", "openai/gpt-oss-20b"]) {
@@ -3964,26 +4011,13 @@ export default {
         );
       }
 
-      report.go = await probe("deepseek-v4.1-flash", async () => {
-        const key = String(env.OPENCODE_API_KEY || "").trim();
-        if (!key) return { ok: false, reason: "no OPENCODE_API_KEY on the Worker" };
-        const response = await fetch("https://opencode.ai/inference/go/openai/v1/chat/completions", {
-          method: "POST",
-          headers: {
-            authorization: `Bearer ${key}`,
-            "content-type": "application/json",
-            "x-opencode-session": "ses_route_classifier",
-          },
-          body: JSON.stringify({
-            model: "deepseek-v4.1-flash",
-            messages: [{ role: "user", content: prompt }],
-            temperature: 0,
-            max_tokens: 240,
-          }),
-          signal: AbortSignal.timeout(8000),
-        });
-        const text = await response.text();
-        return { ok: response.ok, status: response.status, body: text.slice(0, 1600) };
+      report.direct = await probe("deepseek-flash", async () => {
+        const key = String(env.DEEPSEEK_API_KEY || "").trim();
+        if (!key) return { ok: false, reason: "no DEEPSEEK_API_KEY on the Worker" };
+        const result = await classifyWithDirect(env, prompt);
+        return result
+          ? { ok: true, model: result.model, raw: String(result.raw).slice(0, 200) }
+          : { ok: false };
       });
 
       return json(report);

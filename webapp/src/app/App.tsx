@@ -45,6 +45,7 @@ import {
   moveSiderKeys,
   openSiderKeys,
   useSiderKeys,
+  useSiderOrder,
 } from '../components/sider/siderKeys.js'
 import { MobileSider, Sider } from '../components/sider/Sider.js'
 import styles from './App.module.css'
@@ -224,7 +225,11 @@ export const App = () => {
       // 面板里的会话列表键盘模式（V1 的「Esc 回到列表」）：列表已打开时
       // ↑/↓ 一次一行、回车打开、Esc 收起。
       if (useSiderKeys.getState().active) {
-        const count = useChatStore.getState().sessions.length
+        // The list the reader sees, pinned first. Indexing `sessions` here
+        // opened a row one or two below the highlight whenever anything was
+        // pinned.
+        const order = useSiderOrder.getState().ids
+        const count = order.length
         if (event.code === 'ArrowDown' || event.code === 'ArrowUp') {
           // 焦点已经回到输入框（用户点了输入框）时，箭头属于光标，立刻退出列表模式。
           const focused = document.activeElement
@@ -238,10 +243,10 @@ export const App = () => {
         }
         if (event.key === 'Enter') {
           event.preventDefault()
-          const target = useChatStore.getState().sessions[useSiderKeys.getState().index]
+          const targetId = order[useSiderKeys.getState().index]
           closeSiderKeys()
-          if (target) {
-            selectSession(target.id)
+          if (targetId) {
+            selectSession(targetId)
           }
           focusComposer()
           return
@@ -279,10 +284,14 @@ export const App = () => {
         if (isQuickMode()) {
           const sessions = useChatStore.getState().sessions
           const active = useChatStore.getState().activeId
-          const index = Math.max(0, sessions.findIndex((session) => session.id === active))
+          // Where the active conversation sits in the list the reader sees.
+          const seen = useSiderOrder.getState().ids
+          const at = active ? seen.indexOf(active) : -1
+          const index = at >= 0 ? at : Math.max(0, sessions.findIndex((session) => session.id === active))
+          const count = seen.length > 0 ? seen.length : sessions.length
           if (isMobile) {
             if (useSettings.getState().siderPinned) {
-              openSiderKeys(index, sessions.length)
+              openSiderKeys(index, count)
               return
             }
             if (Date.now() - useMobileSider.getState().closedAt < 400) {
@@ -294,7 +303,7 @@ export const App = () => {
           if (Date.now() - useSiderKeys.getState().closedAt < 400) {
             return
           }
-          openSiderKeys(index, sessions.length)
+          openSiderKeys(index, count)
           return
         }
         return

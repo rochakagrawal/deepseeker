@@ -5,6 +5,7 @@ import { IconPanelLeftOutline16, IconPinOutline16, IconRefreshOutline16, IconSet
 import { SIDER_DEFAULT_WIDTH, SIDER_MAX_WIDTH, SIDER_MIN_WIDTH, setSiderCollapsed, setSiderPinned, setSiderWidth, useSettings } from '../../services/settings.js'
 import { requestNativeDrag } from '../../services/native.js'
 import { groupSessions } from '../../services/chat/sessionGroups.js'
+import { setSiderOrder } from './siderKeys.js'
 import { importOlder } from '../../services/chat/dsSync.js'
 import { newChat, removeSession, useChatStore } from '../../services/chat/store.js'
 import type { SessionSummary } from '../../services/chat/types.js'
@@ -71,6 +72,20 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
   const groups = useMemo(() => groupSessions(visible, now, t, pinnedIds), [visible, now, t, pinnedIds])
   // 抽屉键盘导航：顺序与组内渲染顺序一致
   const navOrder = useMemo(() => groups.flatMap((group) => group.sessions), [groups])
+  // The keyboard opens rows by this order, not by the raw sessions array: the
+  // pinned section sits in front of the date groups.
+  useEffect(() => {
+    const ids = navOrder.map((session) => session.id)
+    setSiderOrder(ids)
+    // The list was opened before it had rendered, so the index came from the
+    // raw array. Now that the real order exists, put the highlight back on the
+    // conversation the reader is in.
+    if (useSiderKeys.getState().active) {
+      const activeId = useChatStore.getState().activeId
+      const at = activeId ? ids.indexOf(activeId) : -1
+      if (at >= 0) useSiderKeys.setState({ index: at })
+    }
+  }, [navOrder])
   const navSelection = useMobileSider((state) => state.index)
   // 桌面面板：Esc 打开的会话列表键盘模式（与抽屉共用同一套高亮与滚动）
   const keysActive = useSiderKeys((state) => state.active)

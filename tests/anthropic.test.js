@@ -562,7 +562,7 @@ test("⌥S toggles the conversation list and ⌘, opens settings (18 Nov)", () =
   // 26 Nov: Esc opens the list for keyboard selection without writing "sider
   // expanded" into the preference; the column returns to the stored setting.
   assert.match(app, /const listSiderOpen = useSiderKeys\(\(state\) => state\.active\)/);
-  assert.match(app, /openSiderKeys\(index, sessions\.length\)/);
+  assert.match(app, /openSiderKeys\(index, count\)/);
   assert.doesNotMatch(app, /setSiderCollapsed\(false\)\s*\n\s*openSiderKeys/);
   // Opening the drawer on a conversation pre-selects it, so ↓ starts from there.
   const drawer = readFileSync(new URL("../webapp/src/components/sider/mobileSiderState.ts", import.meta.url), "utf8");
