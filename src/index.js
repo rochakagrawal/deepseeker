@@ -2384,7 +2384,7 @@ async function logWritesToday(env) {
 async function geminiRoute(env, prompt) {
   const key = String(env?.GEMINI_API_KEY || "").trim();
   if (!key) return null;
-  for (const model of ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]) {
+  for (const model of ["gemini-3.1-flash-lite", "gemini-2.5-flash-lite", "gemini-3.5-flash-lite"]) {
     try {
       const response = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`,
@@ -2425,7 +2425,7 @@ async function geminiRoute(env, prompt) {
  */
 async function classifyWithModel(env, prompt) {
   const key = String(env?.GROQ_API_KEY || "").trim();
-  for (const model of key ? ["llama-3.3-70b-versatile", "openai/gpt-oss-20b", "qwen/qwen3-32b"] : []) {
+  for (const model of key ? ["openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b"] : []) {
     try {
       const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
         method: "POST",
@@ -2567,7 +2567,7 @@ async function allowMoreWork(env, question, toolsUsed, rounds) {
         method: "POST",
         headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
         body: JSON.stringify({
-          model: "llama-3.3-70b-versatile",
+          model: "openai/gpt-oss-20b",
           messages: [{ role: "user", content: prompt }],
           temperature: 0,
           max_tokens: 60,
@@ -3908,6 +3908,46 @@ export default {
       }
       const rows = await env.DB.prepare("SELECT * FROM watches ORDER BY created_at DESC LIMIT 10").all();
       return json({ watches: rows.results || [], alarm });
+    }
+
+    // Which classifier models this deployment can actually reach. A 404 from a
+    // retired model id is invisible otherwise: the turn still answers, from the
+    // heuristics, and looks merely "a bit worse".
+    if (url.pathname === "/v1/debug/models" && request.method === "GET") {
+      if (!who.admin) return json({ error: "owner only" }, 403);
+      const result = {
+        groqKey: Boolean(env.GROQ_API_KEY),
+        geminiKey: Boolean(env.GEMINI_API_KEY),
+        groq: null,
+        gemini: null,
+      };
+      try {
+        if (env.GROQ_API_KEY) {
+          const response = await fetch("https://api.groq.com/openai/v1/models", {
+            headers: { authorization: `Bearer ${env.GROQ_API_KEY}` },
+            signal: AbortSignal.timeout(8000),
+          });
+          result.groq = response.ok
+            ? (await response.json())?.data?.map((model) => model.id).slice(0, 40)
+            : `HTTP ${response.status}`;
+        }
+      } catch (error) {
+        result.groq = error instanceof Error ? error.message : String(error);
+      }
+      try {
+        if (env.GEMINI_API_KEY) {
+          const response = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models?key=${env.GEMINI_API_KEY}`,
+            { signal: AbortSignal.timeout(8000) },
+          );
+          result.gemini = response.ok
+            ? (await response.json())?.models?.map((model) => model.name).slice(0, 40)
+            : `HTTP ${response.status}`;
+        }
+      } catch (error) {
+        result.gemini = error instanceof Error ? error.message : String(error);
+      }
+      return json(result);
     }
 
     if (url.pathname === "/v1/debug/routes" && request.method === "GET") {

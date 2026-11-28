@@ -1153,7 +1153,7 @@ export async function expandQueries(env, question) {
       method: "POST",
       headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
       body: JSON.stringify({
-        model: "llama-3.3-70b-versatile",
+        model: "openai/gpt-oss-20b",
         messages: [{ role: "user", content: prompt }],
         temperature: 0.4,
         max_tokens: 90,
@@ -1382,11 +1382,15 @@ async function runResearch(env, args, provider, options = {}) {
   // And a page whose text was cut at the 6,000-character cap says so, so the
   // model cannot claim the page is silent about something it never saw.
   const question = `${query} ${focus}`.trim();
+  // A default one page check should not wait nine seconds per page: two slow
+  // sites then cost eighteen seconds before the writer starts. The search
+  // snippets are already in the packet, so a short deadline is enough.
+  const pageDeadline = pagesWanted <= 1 ? 5000 : 9000;
   const pages = await Promise.all(
     chosen.map(async (url) => {
       const page = await Promise.race([
         readPage(env, url),
-        new Promise((resolve) => setTimeout(() => resolve(null), 9000)),
+        new Promise((resolve) => setTimeout(() => resolve(null), pageDeadline)),
       ]);
       if (!page) return "";
       const picked = focusedReading(page.text, question, 3200);
@@ -1437,7 +1441,7 @@ async function runResearch(env, args, provider, options = {}) {
   // packet was merely small, which doubled the search cost of ordinary turns
   // and, with a fallback engine that collapses onto the same index, returned
   // the same pages a second time.
-  if (ranked.length === 0 && urls.length > chosen.length) {
+  if (ranked.length === 0 && pagesWanted > 1 && urls.length > chosen.length) {
     const spare = urls.filter((url) => !chosen.includes(url)).slice(0, 2);
     if (spare.length > 0) {
       trace?.({ kind: "plan", note: `no page rendered — trying ${spare.length} more result(s)` });
@@ -1445,7 +1449,7 @@ async function runResearch(env, args, provider, options = {}) {
         spare.map(async (url) => {
           const page = await Promise.race([
             readPage(env, url),
-            new Promise((resolve) => setTimeout(() => resolve(null), 9000)),
+            new Promise((resolve) => setTimeout(() => resolve(null), pageDeadline)),
           ]);
           if (!page) return "";
           const picked = focusedReading(page.text, question, 3200);

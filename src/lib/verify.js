@@ -67,7 +67,7 @@ export async function verifyClaimsWithModel(env, { answer, evidence, fetchImpl =
   if (!key || !String(answer || "").trim() || !String(evidence || "").trim()) return null;
   // Same model fallback as the classifier: a key can lose one model without
   // losing the capability.
-  for (const model of ["openai/gpt-oss-20b", "llama-3.3-70b-versatile", "qwen/qwen3-32b"]) {
+  for (const model of ["openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b"]) {
     try {
       const response = await fetchImpl("https://api.groq.com/openai/v1/chat/completions", {
         method: "POST",
