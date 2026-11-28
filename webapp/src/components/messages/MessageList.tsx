@@ -357,7 +357,10 @@ export const MessageList = ({
       userScrolledRef.current = false
     }
     measureArrows()
-  }, [session.id, lastMessageId, streaming, messages, scrollToBottom, measureArrows])
+    // `messages` is a fresh array each render; depending on it ran this effect
+    // on every render, which loops through measureArrows. The message id is the
+    // stable signal that something changed.
+  }, [session.id, lastMessageId, streaming, scrollToBottom, measureArrows])
 
   useEffect(closeSearchPanel, [session.id, lastMessageId])
 
