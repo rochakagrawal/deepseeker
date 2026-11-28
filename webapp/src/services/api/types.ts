@@ -190,6 +190,10 @@ export type CreateMessageRequest = {
   reference_history?: boolean
   /** DeepSeeker：指定回答的提供方（默认 OpenCode Go，可切 DeepSeek 直连） */
   provider?: 'deepseek' | 'opencode-go'
+  /** DeepSeeker：写答案的模型。空字符串表示服务商默认模型 */
+  writer_model?: string
+  /** DeepSeeker：检索/工具轮次使用的模型。空字符串表示服务商默认模型 */
+  research_model?: string
   /** DeepSeeker：插件组开关（Gmail / 日历 / 联网 / 代码 / 图像），由设置面板控制 */
   tool_groups?: {
     gmail?: boolean

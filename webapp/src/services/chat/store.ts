@@ -1153,8 +1153,10 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
             messages,
             thinking: { type: initial.thinking ? 'enabled' : 'disabled' },
             ...(initial.reasoningMode ? { reasoning_mode: initial.reasoningMode } : {}),
-            ...(initial.writerModel ? { writer_model: initial.writerModel } : {}),
-            ...(initial.researchModel ? { research_model: initial.researchModel } : {}),
+            // Always sent, including the empty string: "Default" is a choice,
+            // and omitting it let the conversation's previous model win.
+            writer_model: initial.writerModel ?? '',
+            research_model: initial.researchModel ?? '',
             ...(initial.deepThink ? { deep_think: true } : {}),
             ...(initial.fast ? { fast_mode: true } : {}),
             ...(initial.reference ? { reference_history: true } : {}),

@@ -1591,22 +1591,38 @@ async function prepareTurn(request, env, owner = "") {
   // deployment actually serves are accepted; anything else falls back to the
   // provider default, so a stale setting cannot break a turn.
   const WRITER_MODELS = new Set(WRITER_MODEL_IDS);
-  const requestedWriter = typeof body.writerModel === "string" ? body.writerModel.trim() : "";
+  // Absent means "an older client did not choose" and keeps the conversation's
+  // model. An explicit empty string means "Default", which must resolve to the
+  // provider default — not to whatever model this conversation was created
+  // with. That distinction is why choosing Default kept answering with Luna.
+  const askedWriter = typeof body.writerModel === "string" ? body.writerModel.trim() : null;
+  const providerDefault = defaultModel(env, provider);
   let writerModel = modelForTurn;
-  if (provider === "opencode-go" && WRITER_MODELS.has(requestedWriter)) {
-    // Pro is text only: an image turn keeps the vision default.
-    const textOnly = requestedWriter === "deepseek-v4-pro";
-    if (!(textOnly && Array.isArray(body.images) && body.images.length > 0)) {
-      writerModel = requestedWriter;
+  if (askedWriter !== null) {
+    if (askedWriter === "") {
+      writerModel = providerDefault;
+    } else if (provider === "opencode-go" && WRITER_MODELS.has(askedWriter)) {
+      // Pro is text only: an image turn keeps the vision default.
+      const textOnly = askedWriter === "deepseek-v4-pro";
+      writerModel =
+        textOnly && Array.isArray(body.images) && body.images.length > 0 ? providerDefault : askedWriter;
+    } else {
+      writerModel = providerDefault;
     }
   }
   // Research is the tool rounds: which queries to ask, which pages to open.
   // Routing is untouched and stays on the free classifier.
-  const requestedResearch = typeof body.researchModel === "string" ? body.researchModel.trim() : "";
-  const researchModel =
-    provider === "opencode-go" && WRITER_MODELS.has(requestedResearch) && requestedResearch !== "deepseek-v4-pro"
-      ? requestedResearch
-      : modelForTurn;
+  const askedResearch = typeof body.researchModel === "string" ? body.researchModel.trim() : null;
+  let researchModel = modelForTurn;
+  if (askedResearch !== null) {
+    researchModel =
+      askedResearch !== "" &&
+      provider === "opencode-go" &&
+      WRITER_MODELS.has(askedResearch) &&
+      askedResearch !== "deepseek-v4-pro"
+        ? askedResearch
+        : providerDefault;
+  }
   // A retired id in a stored conversation maps to the provider default.
   if (/^deepseek-v4-pro$/i.test(modelForTurn)) modelForTurn = defaultModel(env, provider);
 
