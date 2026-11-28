@@ -2164,7 +2164,12 @@ async function writeStep(state, io, deps) {
     // Which numeric claims are actually present in the evidence? Recorded for
     // the audit; a number with no support is a signal, not a falsehood.
     if (state.plan?.evidence?.required && typeof deps.checkClaims === "function") {
-      state.claimAudit = deps.checkClaims(answer.text, state.evidenceText);
+      // The question is part of the corpus: a figure the user supplied is not
+      // an invention, and counting it as unverified was most of the noise.
+      state.claimAudit = deps.checkClaims(
+        answer.text,
+        `${turn.question.content || ""}\n${state.evidenceText}`,
+      );
     }
 
     // Unsupported figures are user-visible, not only audit data. The note is
@@ -2173,8 +2178,7 @@ async function writeStep(state, io, deps) {
       state.plan?.evidence?.required &&
       (state.claimAudit?.unsupported?.length || 0) > 0
     ) {
-      const missing = state.claimAudit.unsupported.length;
-      const note = `\n\n_(Verification: ${missing} figure${missing === 1 ? "" : "s"} in this answer could not be found in the sources.)_`;
+      const note = deps.claimNote ? deps.claimNote(state.claimAudit.unsupported) : "";
       answer.text += note;
       io.send({ type: "reset" });
       io.send({ type: "delta", text: answer.text });

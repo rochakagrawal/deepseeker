@@ -158,16 +158,22 @@ const CARD_FENCES = new Set([
 export function normalizeCardFences(text) {
   const value = String(text || "");
   if (!value.includes("```")) return value;
+  const parses = (json) => {
+    try {
+      JSON.parse(json);
+      return json;
+    } catch {
+      return "";
+    }
+  };
+  // Flash closes an array with a parenthesis often enough to be worth a repair:
+  // the text is intact and only the bracket is wrong.
+  const repair = (json) => {
+    const fixed = json.replace(/"\)/g, '"]').replace(/,\s*([\]}])/g, "$1");
+    return parses(fixed);
+  };
   const usable = (lang, json) =>
-    (!lang || CARD_FENCES.has(lang.toLowerCase())) &&
-    (() => {
-      try {
-        JSON.parse(json);
-        return true;
-      } catch {
-        return false;
-      }
-    })();
+    (!lang || CARD_FENCES.has(lang.toLowerCase())) && Boolean(parses(json) || repair(json));
   const lines = value.split("\n");
   const out = [];
   let changed = false;
@@ -191,6 +197,34 @@ export function normalizeCardFences(text) {
         changed = true;
         out.push(`${indent}\`\`\`${lang}`, `${indent}${json}`, `${indent}\`\`\``);
         i += 1;
+        continue;
+      }
+    }
+    // A card fence whose body spans lines.
+    const blockOpen = line.match(/^(\s*)```([A-Za-z][\w-]*)\s*$/);
+    if (blockOpen && CARD_FENCES.has(blockOpen[2].toLowerCase())) {
+      const indent = blockOpen[1];
+      const lang = blockOpen[2];
+      let close = i + 1;
+      while (close < lines.length && !/^\s*```\s*$/.test(lines[close])) close += 1;
+      if (close < lines.length) {
+        const body = lines.slice(i + 1, close).join("\n").trim();
+        const good = parses(body);
+        if (good) {
+          out.push(`${indent}\`\`\`${lang}`, ...lines.slice(i + 1, close), `${indent}\`\`\``);
+          i = close;
+          continue;
+        }
+        const fixed = repair(body);
+        if (fixed) {
+          changed = true;
+          out.push(`${indent}\`\`\`${lang}`, `${indent}${fixed}`, `${indent}\`\`\``);
+          i = close;
+          continue;
+        }
+        // Unrepairable: drop the block rather than show the user its source.
+        changed = true;
+        i = close;
         continue;
       }
     }
@@ -273,6 +307,24 @@ export function claimsUnrunSearch(text, toolsUsed = []) {
   const ran = (toolsUsed || []).some((tool) => tool && SEARCH_TOOLS.has(tool.name) && tool.ok !== false);
   if (ran) return false;
   return PHANTOM_SEARCH.test(String(text || ""));
+}
+
+/**
+ * The one line a reader gets when a figure is not in the sources.
+ *
+ * "3 figures could not be verified" is noise: it names nothing and leaves the
+ * reader unable to judge. The values are cheap to include and make the note
+ * actionable.
+ */
+export function claimNote(unsupported = []) {
+  const missing = (unsupported || []).length;
+  if (missing === 0) return "";
+  const named = (unsupported || [])
+    .slice(0, 3)
+    .map((claim) => claim?.raw)
+    .filter(Boolean);
+  const which = named.length > 0 ? `: ${named.join(", ")}` : "";
+  return `\n\n_(Verification: ${missing} figure${missing === 1 ? "" : "s"} in this answer could not be found in the sources${which}.)_`;
 }
 
 export function stripInstructionEcho(text) {

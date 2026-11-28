@@ -37,7 +37,11 @@ export const readCardJson = (value: string): Record<string, unknown> | null => {
     }
   }
   for (const candidate of candidates) {
-    for (const form of [candidate, candidate.replace(/,\s*([}\]])/g, '$1')]) {
+    // A trailing comma is common; so is closing an array with a parenthesis
+    // ("non-Singaporean")]). Both are cheap to repair, and a repair is far
+    // better than showing the reader the model's JSON.
+    const tidy = (value: string) => value.replace(/,\s*([}\]])/g, '$1').replace(/"\)/g, '"]')
+    for (const form of [candidate, tidy(candidate)]) {
       try {
         const parsed = JSON.parse(form) as unknown
         if (parsed && typeof parsed === 'object') return parsed as Record<string, unknown>

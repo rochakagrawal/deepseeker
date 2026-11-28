@@ -279,6 +279,7 @@ export function evidenceBrief(evidence, assessment) {
     `Required claims: ${evidence.claimsToVerify.join(", ")}.`,
     `Sources: ${assessment.domains.join(", ") || "none"}.`,
     "Rules: use only what the sources establish. The subject's own website proves existence, not reputation. If sufficiency is weak or unavailable, say plainly what could not be verified and qualify the conclusion; never call it verified.",
+    "Do not introduce a figure that is not in the sources or in the question. If the answer needs a number the evidence does not contain, write the answer without it or mark it as an estimate.",
   ];
   if (assessment.sufficiency === "contradictory" && assessment.conflicts?.length) {
     lines.push(

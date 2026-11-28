@@ -90,6 +90,7 @@ import {
   normalizeCardFences,
   collapseRepeatedAnswer,
   claimsUnrunSearch,
+  claimNote,
   stripInstructionEcho,
   verifyClaims,
 } from "./lib/text.js";
@@ -2747,6 +2748,7 @@ export const STEP_DEPS = {
   normalizeCardFences,
   collapseRepeatedAnswer,
   claimsUnrunSearch,
+  claimNote,
   stripInstructionEcho,
   briefNote,
   briefSectionPrompt,

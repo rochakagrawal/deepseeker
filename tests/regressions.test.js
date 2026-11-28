@@ -132,3 +132,24 @@ test("an explicit tool proposal survives an answer-shaped message", async () => 
   });
   assert.equal(routed.tool, "transit_route");
 });
+
+test("a malformed card is repaired or dropped, never shown as raw JSON", async () => {
+  const { normalizeCardFences } = await import("../src/lib/text.js");
+  // The exact error a model makes: a parenthesis where the bracket belongs.
+  const bad = 'Text.\n\n```spec\n{"title":"x","rows":[["a","b")]}\n```\n\nEnd.';
+  const fixed = normalizeCardFences(bad);
+  assert.match(fixed, /```spec/);
+  assert.match(fixed, /\[\["a","b"\]\]/);
+  // Unrepairable: the block goes, the prose stays.
+  const dropped = normalizeCardFences('Text.\n\n```spec\n{not json at all}\n```\n\nEnd.');
+  assert.doesNotMatch(dropped, /not json at all/);
+  assert.match(dropped, /Text\./);
+});
+
+test("the verification note names the figures it could not find", async () => {
+  const { claimNote } = await import("../src/lib/text.js");
+  assert.equal(claimNote([]), "");
+  const note = claimNote([{ raw: "30 days" }, { raw: "15 years" }]);
+  assert.match(note, /2 figures/);
+  assert.match(note, /30 days, 15 years/);
+});
