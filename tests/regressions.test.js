@@ -225,3 +225,32 @@ test("Enter opens the highlighted row, not one below it", async () => {
   assert.match(app, /const targetId = order\[useSiderKeys\.getState\(\)\.index\]/);
   assert.doesNotMatch(app, /sessions\[useSiderKeys\.getState\(\)\.index\]/);
 });
+
+test("a suggested diagram is not a required one", () => {
+  // "What is SocGen's group functions structure" got visual=diagram from the
+  // classifier, the writer explained it in words, and verification failed the
+  // turn for a missing mermaid block.
+  const plan = buildPlan({
+    intent: { intent: "lookup", proposed: "web", visual: "diagram", evidence: "current", confidence: 0.9 },
+    routed: { tool: "research", audit: {} },
+    question: "what is socgen group functions structure",
+  });
+  assert.equal(plan.presentation.kind, "diagram");
+  assert.equal(plan.presentation.required, false);
+  assert.equal(verifyAnswer(plan, "Group functions are Finance, Risk, Compliance…").ok, true);
+});
+
+test("a public question may not use the owner's inbox", () => {
+  const plan = buildPlan({
+    intent: { intent: "lookup", proposed: "web", evidence: "current", confidence: 0.9 },
+    routed: { tool: "research", audit: {} },
+    question: "what is socgen group functions structure",
+  });
+  assert.ok(plan.tools.deny.includes("gmail_search"));
+  const personal = buildPlan({
+    intent: { intent: "lookup", proposed: "gmail", evidence: "stable", confidence: 0.9 },
+    routed: { tool: "gmail_search", audit: {} },
+    question: "any unread emails from the vendor?",
+  });
+  assert.equal(personal.tools.deny.includes("gmail_search"), false);
+});

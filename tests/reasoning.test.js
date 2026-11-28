@@ -117,6 +117,6 @@ test("an unknown or missing mode falls back to Auto, never to a bigger budget", 
     assert.equal(plan.mode, "auto");
     assert.equal(plan.rounds, 4);
     assert.equal(plan.calls, 16);
-    assert.equal(plan.searches, 6);
+    assert.equal(plan.searches, 3);
   }
 });

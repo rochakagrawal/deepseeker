@@ -72,7 +72,10 @@ const presentationFor = ({ routed, intent, question }) => {
     return { ...CARD_FOR.photo, source: "engine" };
   }
   if (intent?.visual === "diagram") {
-    return { ...CARD_FOR.diagram, source: "writer" };
+    // The classifier suggested a diagram; it did not ask for one. A writer that
+    // explains the structure in prose has still answered, and marking the card
+    // required failed the turn (missing=[mermaid]) when it chose words.
+    return { ...CARD_FOR.diagram, required: false, source: "writer" };
   }
   // A real subject photographed, not invented: the "show me" case, which was
   // answered with text before this rule existed.
@@ -232,6 +235,14 @@ export function buildPlan({ intent, routed, question, context = [] } = {}) {
     evidence.freshness = "none";
     evidence.crossVerification = false;
   }
+  // A question about the world outside does not need the owner's mailbox or
+  // calendar. A model once searched Gmail for "socgen group functions" and
+  // spent two seconds on it.
+  const personalCue =
+    /\b(my|our)\s+(inbox|e-?mails?|mail|gmail|calendar|schedule|meetings?|diary|agenda)\b|\bunread\b|\bfree slots?\b/i.test(
+      String(question || ""),
+    );
+  const denyPersonal = evidence.required && !personalCue;
   const steps = stepsFor({ routed, presentation, question, evidence, intent });
   // A multi-part decision gets a sectioned brief instead of a compact answer.
   // A questionnaire is never a brief: its sections are the user's questions,
@@ -245,7 +256,14 @@ export function buildPlan({ intent, routed, question, context = [] } = {}) {
     steps,
     tools: {
       allow: Array.isArray(routed?.delegate) ? [...routed.delegate] : [],
-      deny: Array.isArray(routed?.deny) ? [...routed.deny] : [],
+      deny: [
+        ...new Set([
+          ...(Array.isArray(routed?.deny) ? routed.deny : []),
+          ...(denyPersonal
+            ? ["gmail_search", "gmail_read", "calendar_list_events", "calendar_free_slots"]
+            : []),
+        ]),
+      ],
     },
     presentation,
     evidence,

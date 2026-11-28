@@ -40,7 +40,10 @@ const BUDGETS = {
   fast: { rounds: 1, perRound: 0, searches: 0, reads: 0, deadlineMs: 60_000 },
   // Fast with the globe: the user asked for a search, so allow exactly one.
   fastSearch: { rounds: 2, perRound: 1, searches: 1, reads: 1, deadlineMs: 90_000 },
-  auto: { rounds: 4, perRound: 4, searches: 6, reads: 10, deadlineMs: 3 * 60_000 },
+  // Three searches, not six: a turn that searched four times spent forty
+  // seconds re-reading the same org charts. Three is enough for one packet
+  // plus two gap fills.
+  auto: { rounds: 4, perRound: 4, searches: 3, reads: 10, deadlineMs: 3 * 60_000 },
   low: { rounds: 6, perRound: 5, searches: 6, reads: 12, deadlineMs: 6 * 60_000 },
   high: { rounds: 8, perRound: 6, searches: 8, reads: 20, deadlineMs: 10 * 60_000 },
   max: { rounds: 12, perRound: 8, searches: 10, reads: 30, deadlineMs: 20 * 60_000 },
