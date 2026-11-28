@@ -153,3 +153,15 @@ test("the verification note names the figures it could not find", async () => {
   assert.match(note, /2 figures/);
   assert.match(note, /30 days, 15 years/);
 });
+
+test("the sidebar button works inside the floating panel", async () => {
+  // Float mode hides the sider through shell state, so setting the user's
+  // preference alone left the button doing nothing.
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync(
+    new URL("../webapp/src/components/sider/CollapsedSider.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /ds:expand-sider/);
+  assert.match(source, /__dsFloat/);
+});

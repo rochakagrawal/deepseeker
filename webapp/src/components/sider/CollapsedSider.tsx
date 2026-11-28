@@ -8,6 +8,15 @@ import styles from './Sider.module.css'
 /** 收起后左上角的按钮组 */
 export const CollapsedSider = () => {
   const t = useTranslate()
+  // In the floating panel the sider is hidden by shell state, not by the user's
+  // preference, so setting the preference alone did nothing: the button looked
+  // dead. Tell the shell to stop hiding it.
+  const expand = () => {
+    setSiderCollapsed(false)
+    if ((window as { __dsFloat?: boolean }).__dsFloat) {
+      window.dispatchEvent(new Event('ds:expand-sider'))
+    }
+  }
   return (
     <div className={styles.collapsed}>
       <div className={styles.collapsedGroup}>
@@ -16,7 +25,7 @@ export const CollapsedSider = () => {
           tone="primary"
           icon={<IconPanelLeftOutline16 />}
           tooltip={t('expandSiderbarButton')}
-          onClick={() => setSiderCollapsed(false)}
+          onClick={expand}
         />
         <IconButton
           size="m"
