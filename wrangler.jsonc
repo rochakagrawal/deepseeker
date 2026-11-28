@@ -9,6 +9,9 @@
   ],
   "observability": { "enabled": true },
   "ai": { "binding": "AI" },
+  // Headless Chrome, used only when the three text readers fail. Workers Free
+  // allows 10 browser minutes a day; the adapter keeps its own 40 render cap.
+  "browser": { "binding": "BROWSER" },
   // One Durable Object per turn. A turn must outlive the HTTP request that
   // started it, or leaving the app kills the answer. SQLite-backed, which is
   // the only kind the Workers Free plan allows.

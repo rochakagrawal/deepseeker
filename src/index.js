@@ -2,6 +2,8 @@ import PWA_HTML from "./pwa.html";
 import { pushToAll, saveSubscription, removeSubscription } from "./push.js";
 import {
   executeTool,
+  browserRead,
+  browserAttemptsLeft,
   memoryToolDefinitions,
   gmailQueryFor,
   probeTools,
@@ -3956,6 +3958,28 @@ export default {
       }
       const rows = await env.DB.prepare("SELECT * FROM watches ORDER BY created_at DESC LIMIT 10").all();
       return json({ watches: rows.results || [], alarm });
+    }
+
+    // Does the browser binding work, and what does it see? Owner only, and it
+    // counts against the same daily cap the reader uses.
+    if (url.pathname === "/v1/debug/browser" && request.method === "GET") {
+      if (!who.admin) return json({ error: "owner only" }, 403);
+      const target = url.searchParams.get("url") || "";
+      if (!/^https?:\/\//i.test(target)) return json({ error: "a url is required" }, 400);
+      const started = Date.now();
+      try {
+        const rendered = await browserRead(env, target);
+        return json({
+          ok: Boolean(rendered),
+          ms: Date.now() - started,
+          title: rendered?.title || "",
+          chars: rendered?.text?.length || 0,
+          head: String(rendered?.text || "").slice(0, 600),
+          attemptsLeft: await browserAttemptsLeft(env),
+        });
+      } catch (error) {
+        return json({ ok: false, error: error instanceof Error ? error.message : String(error) }, 500);
+      }
     }
 
     // Why did the classifier fall back? Probe every provider with the real

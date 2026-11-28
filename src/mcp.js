@@ -1072,6 +1072,74 @@ export async function firecrawlRead(env, url) {
  *   3. Firecrawl               ~5-15 s, renders the page properly
  * Only when a page needs a browser do we pay for one.
  */
+/**
+ * Headless Chrome, the last resort for a page no text reader could open.
+ *
+ * Workers Free gives 10 browser minutes a day and then a 429 until the next
+ * UTC day, so this is not a general fetcher: it runs only after our own fetch,
+ * Jina and Firecrawl have all returned nothing usable. The adapter keeps its
+ * own cap well below the allowance (40 renders at a few seconds each) and
+ * records the attempt, so the budget cannot be spent invisibly.
+ */
+const BROWSER_DAY_CAP = 40;
+
+const browserDay = () => new Date().toISOString().slice(0, 10);
+
+export async function browserAttemptsLeft(env) {
+  try {
+    const row = await env.DB.prepare("SELECT value FROM settings WHERE key = ?")
+      .bind(`browser:${browserDay()}`)
+      .first();
+    return Math.max(0, BROWSER_DAY_CAP - Number(row?.value || 0));
+  } catch {
+    // Without the counter, assume there is room: a missing row is not a reason
+    // to fail a turn, and the provider still enforces its own daily limit.
+    return 1;
+  }
+}
+
+async function noteBrowserAttempt(env) {
+  try {
+    await env.DB.prepare(
+      `INSERT INTO settings (key, value) VALUES (?, '1')
+       ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1`,
+    )
+      .bind(`browser:${browserDay()}`)
+      .run();
+  } catch {
+    // Counting is best effort.
+  }
+}
+
+export async function browserRead(env, url) {
+  if (!env?.BROWSER) return null;
+  if ((await browserAttemptsLeft(env)) <= 0) return null;
+  await noteBrowserAttempt(env);
+  let browser = null;
+  try {
+    const puppeteer = (await import("@cloudflare/puppeteer")).default;
+    browser = await puppeteer.launch(env.BROWSER);
+    const page = await browser.newPage();
+    // domcontentloaded, not networkidle: a page that keeps an analytics socket
+    // open would otherwise burn the whole browser allowance waiting for quiet.
+    await page.goto(url, { waitUntil: "domcontentloaded", timeout: 15000 });
+    const text = await page.evaluate(() => document.body?.innerText || "");
+    const title = await page.title();
+    return { text: String(text || ""), title: String(title || "") };
+  } catch (error) {
+    console.log("browser read failed:", error instanceof Error ? error.message : String(error));
+    return null;
+  } finally {
+    if (browser) {
+      try {
+        await browser.close();
+      } catch {
+        // A browser that will not close must not fail the turn.
+      }
+    }
+  }
+}
+
 async function readPage(env, url) {
   // 自己的抓取只有在"像正文"时才被接受：600 个字符的菜单曾经被当成内容，
   // 于是浏览器渲染的那两级从未被尝试（SocGen 的页面就是这个症状）。
@@ -1104,6 +1172,31 @@ async function readPage(env, url) {
   } catch {
     // 全部失败时把已有的一段（即使像菜单）标明为部分内容返回，让模型知道
     // 这是残缺的，而不是当成完整页面。
+  }
+  // Last resort: a real browser. Only pages that defeated three readers reach
+  // this, so the daily allowance buys exactly the evidence nothing else could.
+  try {
+    const rendered = await browserRead(env, url);
+    // A bot wall is not the page. Accepting "we think you are a bot" as the
+    // article is worse than reporting that the page could not be read.
+    const wall =
+      rendered &&
+      rendered.text.length < 2000 &&
+      /captcha|are you a robot|unusual traffic|verify (?:that )?you are human|access denied|bot detection/i.test(
+        rendered.text,
+      );
+    if (rendered && !wall && rendered.text.trim().length >= 400 && !looksLikeChrome(rendered.text)) {
+      return {
+        url,
+        title: rendered.title,
+        text: rendered.text,
+        image: "",
+        truncated: false,
+        via: "browser",
+      };
+    }
+  } catch {
+    // A browser failure leaves the partial text below.
   }
   if (own && own.text.trim().length > 0) {
     return { url, title: own.title, text: own.text, image: own.image, truncated: own.truncated, via: "partial" };
@@ -1415,6 +1508,8 @@ async function runResearch(env, args, provider, options = {}) {
         mode: picked ? "focused" : "full",
         truncated: page.truncated === true || page.via === "partial",
         title: page.title || "",
+        // Which reader produced the text: fetch, jina, firecrawl or browser.
+        via: page.via || "",
       });
       return `--- ${page.url}${page.title ? ` (${page.title})` : ""} ---\n${shown}${marks.length ? `\n${marks.join(" ")}` : ""}`;
     }),

@@ -8,6 +8,7 @@
     "check": "./check.sh"
   },
   "dependencies": {
+    "@cloudflare/puppeteer": "^2.0.1",
     "pdf-lib": "^1.17.1",
     "sarvamai": "^1.1.17",
     "unpdf": "^1.9.1"
