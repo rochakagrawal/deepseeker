@@ -265,3 +265,18 @@ test("the evidence brief tells the writer to prefer the newest source", async ()
   );
   assert.match(brief, /most recent published source/);
 });
+
+test("a code derived from the user's own values is not researched", async () => {
+  // "calculate for S8584581J … ddmmyyyy" read seven web pages, and
+  // "bday is 18081985" searched the date of birth.
+  const { classifyEvidence } = await import("../src/lib/evidence.js");
+  const derived = classifyEvidence(
+    "calculate for S8584581J To access the bill, enter the last 4 alpha-numeric of the NRIC followed by the date of birth in ddmmyyyy",
+    { intent: { intent: "clarify", requiresExternalData: false, confidence: 0.9 } },
+  );
+  assert.equal(derived.required, false);
+  const followUp = classifyEvidence("bday is 18081985", {
+    intent: { intent: "follow_up", requiresExternalData: false, confidence: 0.9 },
+  });
+  assert.equal(followUp.required, false);
+});

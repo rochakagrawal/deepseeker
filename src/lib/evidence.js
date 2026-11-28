@@ -111,9 +111,22 @@ export function classifyEvidence(question, { routed = null, modelMode = "", inte
    * guessed" and "we could not classify it, so we looked".
    */
   const confident = !Number.isFinite(Number(intent?.confidence)) || Number(intent?.confidence) >= 0.6;
+  // A follow up or a clarifying question is answered from this conversation or
+  // from the values the user just supplied. "bday is 18081985" was researched
+  // on the web, which is both useless and a privacy problem.
+  const inConversation =
+    (intent?.intent === "follow_up" || intent?.intent === "clarify") &&
+    intent?.requiresExternalData !== true;
+  // A code derived from values the user typed needs no source: the answer is
+  // arithmetic on their own data.
+  const derivedFromUser =
+    /\b(calculate|derive|compute|work out|enter|access code|passcode|pin|last \d|ddmmyyyy|date of birth)\b/i.test(text) &&
+    (/[A-Za-z]\d{5,}[A-Za-z]/.test(text) || /\b\d{8}\b/.test(text));
   const selfContained =
     looksLikeQuestionnaire(text) ||
     conversationRecall ||
+    inConversation ||
+    derivedFromUser ||
     (CONTEXT_REQUEST.test(text) && !procedural) ||
     intent?.intent === "form" ||
     (confident &&
