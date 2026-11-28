@@ -9,6 +9,7 @@
  * It is deliberately optional: no key, a timeout or bad JSON means "not
  * verified", never "verified".
  */
+import { GROQ_MODELS } from "./models.js";
 
 const VERDICTS = ["supported", "unsupported", "contradicted"];
 
@@ -62,7 +63,24 @@ export const verificationPrompt = (answer, evidence) =>
     String(answer || "").slice(0, 2500),
   ].join("\n");
 
-export async function verifyClaimsWithModel(env, { answer, evidence, fetchImpl = fetch } = {}) {
+/**
+ * Verification is a diagnostic. A bug in it must never fail an answer that has
+ * already been written, which is exactly what a missing import did: the error
+ * surfaced under a finished reply.
+ */
+export async function verifyClaimsWithModel(env, options = {}) {
+  try {
+    return await verifyClaimsWithModelUnsafe(env, options);
+  } catch (error) {
+    console.log(
+      "claim verification crashed:",
+      error instanceof Error ? error.message : String(error),
+    );
+    return null;
+  }
+}
+
+async function verifyClaimsWithModelUnsafe(env, { answer, evidence, fetchImpl = fetch } = {}) {
   const key = String(env?.GROQ_API_KEY || "").trim();
   if (!key || !String(answer || "").trim() || !String(evidence || "").trim()) return null;
   // Same model fallback as the classifier: a key can lose one model without

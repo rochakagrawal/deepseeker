@@ -67,6 +67,24 @@ echo "8. Diagnostics are bounded and never pruned"
 grep -q "LOG_WRITES_PER_DAY = 300" src/index.js && pass "300 log rows a day" || fail "log budget changed"
 grep -rq "DELETE FROM trace_log" src && fail "a prune is back" || pass "no prune"
 
+echo "9b. Every model constant is imported where it is used"
+missing=$(python3 - <<'EOF'
+import pathlib, re
+bad = []
+for path in pathlib.Path("src").rglob("*.js"):
+    text = path.read_text()
+    if path.name == "models.js":
+        continue
+    for name in ("GROQ_MODELS", "GEMINI_MODELS", "WRITER_MODEL_IDS", "MODEL_LABELS"):
+        if re.search(rf"\b{name}\b", text) and f"{name}" not in text.split("\n")[0:40].__str__():
+            # Any import line mentioning it counts.
+            if not re.search(rf"import[^;]*\b{name}\b", text):
+                bad.append(f"{path}:{name}")
+print("\n".join(bad))
+EOF
+)
+[ -z "$missing" ] && pass "no undefined model constants" || fail "used without import: $missing"
+
 echo "9. No retired provider ids"
 grep -rEq "model[^\n]*\"(llama-3.3-70b-versatile|qwen/qwen3-32b|deepseek-v4-pro)\"" src --include=*.js && fail "a retired model id is used" || pass "no retired ids used"
 
