@@ -2517,60 +2517,6 @@ async function classifyWithDirect(env, prompt) {
   }
 }
 
-/**
- * A day's memory of one classifier verdict.
- *
- * The classifier is a free-tier model, so it occasionally rate-limits. Without
- * a cache that transient failure silently changes the route: the same question
- * answers from knowledge one minute and searches the next, which reads as
- * erratic behaviour. The verdict, not the answer, is what is cached — repeating
- * a question repeats the decision, and the classifier is called once per new
- * question rather than once per turn.
- */
-const ROUTE_TTL_MS = 24 * 60 * 60 * 1000;
-
-/**
- * Bump when the classifier prompt changes. The cache is keyed by the question,
- * so without a version a new rule keeps answering from yesterday's verdict —
- * which is exactly what happened when "who is bill clinton" stayed text only.
- */
-const ROUTE_CACHE_VERSION = 4;
-
-async function routeCacheKey(question) {
-  const bytes = new TextEncoder().encode(String(question || "").trim().toLowerCase().slice(0, 500));
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return `route:v${ROUTE_CACHE_VERSION}:${[...new Uint8Array(digest)]
-    .slice(0, 12)
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("")}`;
-}
-
-async function cachedVerdict(env, key) {
-  if (!env?.MEDIA || !key) return null;
-  try {
-    const hit = await env.MEDIA.get(key);
-    if (!hit) return null;
-    const cached = await hit.json();
-    if (!cached?.raw || Date.now() - Number(cached.at || 0) > ROUTE_TTL_MS) return null;
-    return { raw: cached.raw, model: `${cached.model || "model"}+cache` };
-  } catch {
-    return null;
-  }
-}
-
-async function rememberVerdict(env, key, verdict) {
-  if (!env?.MEDIA || !key || !verdict?.raw) return;
-  try {
-    await env.MEDIA.put(
-      key,
-      JSON.stringify({ raw: verdict.raw, model: verdict.model, at: Date.now() }),
-      { httpMetadata: { contentType: "application/json" } },
-    );
-  } catch {
-    // A cache miss is never an error.
-  }
-}
-
 async function routeQuestion(env, question, context = [], options = {}) {
   if (!question) return null;
   const recent = (Array.isArray(context) ? context : [])
@@ -2584,17 +2530,13 @@ async function routeQuestion(env, question, context = [], options = {}) {
   // file GST" both fell through the gaps. A hard 2.5 s budget keeps a slow or
   // rate-limited classifier from taxing the turn; when it misses, the
   // heuristics still answer in microseconds.
-  const cacheKey = await routeCacheKey(question).catch(() => "");
-  let classified = await cachedVerdict(env, cacheKey);
-  if (!classified) {
-    classified = await Promise.race([
-      classifyWithModel(env, intentPrompt(question, recent)),
-      new Promise((resolve) => setTimeout(() => resolve(null), 4000)),
-    ]);
-    // Only a real verdict is stored: caching the absence of one would freeze a
-    // transient failure into a day of heuristics.
-    if (classified?.raw) await rememberVerdict(env, cacheKey, classified);
-  }
+  // No verdict cache: every turn asks the classifier. A cached verdict made a
+  // prompt change invisible for a day, and the classifier is a free call that
+  // takes ~350 ms when it is healthy.
+  const classified = await Promise.race([
+    classifyWithModel(env, intentPrompt(question, recent)),
+    new Promise((resolve) => setTimeout(() => resolve(null), 4000)),
+  ]);
   const chosen = chooseIntent({ classified, question });
   const intent = chosen.intent;
   const model = chosen.source === "model" ? classified?.model || "model" : chosen.source;
