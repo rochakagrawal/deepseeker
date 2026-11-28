@@ -138,7 +138,7 @@ export function heuristicIntent(question) {
   return null;
 }
 
-export const INTENT_SCHEMA = `{"intent":"answer|lookup|form|action|follow_up|clarify","topic":"three to six words","requires_external_data":true|false,"proposed":"none|web|flight|gmail|calendar|market|math|map|transit|github|cloudflare|sg_data|document|image|other","entities":{"flight_number":"","symbol":"","location":"","url":""},"visual":"photo|diagram|none","evidence":"stable|current|reputation|verification|decision","subject":"physical|abstract|process|data|form","effort":"quick|standard|deep","reasoning":"none|low|normal|high","answer_from":"conversation|web|both (required)","queries":["2 to 4 short web searches covering the different parts of the question"],"confidence":0.0}`;
+export const INTENT_SCHEMA = `{"intent":"answer|lookup|form|action|follow_up|clarify","topic":"three to six words","requires_external_data":true|false,"proposed":"none|web|flight|gmail|calendar|market|math|map|transit|github|cloudflare|sg_data|document|image|other","entities":{"flight_number":"","symbol":"","location":"","url":""},"visual":"photo|diagram|none","evidence":"stable|current|reputation|verification|decision","subject":"physical|person|abstract|process|data|form","effort":"quick|standard|deep","reasoning":"none|low|normal|high","answer_from":"conversation|web|both (required)","queries":["2 to 4 short web searches covering the different parts of the question"],"confidence":0.0}`;
 
 /** 300 characters of lead-in, 400 of the actual ask at the end. */
 const excerpt = (question) => {
@@ -163,7 +163,8 @@ export function intentPrompt(question, recent = "") {
     // A specific real thing is checkable, even when the question sounds like an explanation.
     "- A question about a particular named place, exhibit, product, building or event — how it was built, what it is made of, whether it is natural or artificial, who made it — is verification, not stable: the venue or the maker has published the fact.",
     "- If the user says where they are or what they are looking at, the question is about that specific thing, not about the general category.",
-    "- subject: physical for places, animals, plants, food and machines; process for flows and architectures; data for numbers and lookups; form for questionnaires; abstract otherwise.",
+    "- subject: physical for places, animals, plants, food and machines; person for a named or described individual; process for flows and architectures; data for numbers and lookups; form for questionnaires; abstract otherwise.",
+    "- visual: photo when the question is about a specific identifiable thing a reader would recognise by seeing it — a person, place, building, animal, plant, dish, product or event — even when they did not ask for a picture. A portrait of a person, a photograph of a landmark, or a picture of a fruit is worth two seconds. Use none for concepts, definitions, code, numbers, opinions and anything where a picture would be decoration.",
     "- The user's own Cloudflare account is cloudflare; code on GitHub is github; official Singapore statistics is sg_data; a place on a map is map; a Singapore route is transit.",
     "- A request to produce a document or a picture is action, false, document or image.",
     "- The current message decides. The conversation only fills a missing reference, such as 'what about tomorrow' after a flight.",
@@ -200,7 +201,7 @@ export function parseIntent(raw) {
       evidence: sure && ["stable", "current", "reputation", "verification", "decision"].includes(parsed.evidence)
         ? parsed.evidence
         : "",
-      subject: ["physical", "abstract", "process", "data", "form"].includes(parsed.subject)
+      subject: ["physical", "person", "abstract", "process", "data", "form"].includes(parsed.subject)
         ? parsed.subject
         : "",
       effort: ["quick", "standard", "deep"].includes(parsed.effort) ? parsed.effort : "standard",

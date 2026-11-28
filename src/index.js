@@ -2529,10 +2529,17 @@ async function classifyWithDirect(env, prompt) {
  */
 const ROUTE_TTL_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * Bump when the classifier prompt changes. The cache is keyed by the question,
+ * so without a version a new rule keeps answering from yesterday's verdict —
+ * which is exactly what happened when "who is bill clinton" stayed text only.
+ */
+const ROUTE_CACHE_VERSION = 2;
+
 async function routeCacheKey(question) {
   const bytes = new TextEncoder().encode(String(question || "").trim().toLowerCase().slice(0, 500));
   const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return `route:${[...new Uint8Array(digest)]
+  return `route:v${ROUTE_CACHE_VERSION}:${[...new Uint8Array(digest)]
     .slice(0, 12)
     .map((byte) => byte.toString(16).padStart(2, "0"))
     .join("")}`;
