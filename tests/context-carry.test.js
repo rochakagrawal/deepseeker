@@ -62,3 +62,54 @@ test("an assistant message without a recorded source is unchanged", () => {
   ]);
   assert.deepEqual(context, [{ role: "assistant", content: "A plain answer." }]);
 });
+
+test("only the newest answer carries what it read", () => {
+  const messages = [
+    { role: "user", content: "first" },
+    {
+      role: "assistant",
+      content: "an older answer",
+      evidence: {
+        source: "gmail",
+        digests: [{ name: "gmail_read", args: { message_id: "old" }, digest: "older mail body" }],
+      },
+    },
+    { role: "user", content: "second" },
+    {
+      role: "assistant",
+      content: "the newest answer",
+      evidence: {
+        source: "gmail",
+        lookups: [{ name: "gmail_search", args: { query: "Third Bridge" } }],
+        digests: [
+          {
+            name: "gmail_read",
+            args: { message_id: "1a20f42c" },
+            digest: "Third Bridge: payment processed on 24 Nov, allow 5 to 10 business days.",
+          },
+        ],
+      },
+    },
+    { role: "user", content: "Which invitation?" },
+  ];
+  const context = contextMessages(messages);
+  const older = context[1].content;
+  const newest = context[3].content;
+  assert.match(older, /sources: gmail/);
+  assert.equal(older.includes("What it read"), false);
+  assert.match(newest, /\[What it read:/);
+  assert.match(newest, /gmail_read\(\{"message_id":"1a20f42c"\}\) → Third Bridge: payment processed/);
+});
+
+test("the digest block is bounded", () => {
+  const evidence = {
+    source: "web",
+    digests: Array.from({ length: 8 }, (_, index) => ({
+      name: "research",
+      args: { query: `q${index}` },
+      digest: "x".repeat(700),
+    })),
+  };
+  const note = evidenceNote(evidence, { digests: true });
+  assert.ok(note.length < 2000, `note was ${note.length} characters`);
+});

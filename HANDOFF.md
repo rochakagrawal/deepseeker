@@ -50,10 +50,13 @@ requirement, and decides where to look. If a checkable answer arrives with no
 source at all, one bounded correction runs (search, revise) before the answer
 is stored; if that is impossible, the footer says the answer was not checked.
 
-Each assistant message records which source answered it and what was looked up,
-and the next turn's context carries that note. A follow-up therefore stays with
-the mailbox it was read from instead of being reclassified as a fresh web
-question.
+Each assistant message records which source answered it, what was looked up,
+and a short digest of what the tools actually returned. The next turn's context
+carries the source and lookups for every turn, and the digest for the most
+recent one, so a follow-up can quote the mailbox instead of searching again.
+The classifier reads the whole recent thread (up to 6,000 characters) rather
+than a 300-character slice per message; its remaining job is the shape of the
+answer and an optional tool proposal, not permission and not evidence.
 
 Every turn writes one diagnostic row: route, plan, budget, every tool call, every
 search query and engine, every page read, each model call with model and

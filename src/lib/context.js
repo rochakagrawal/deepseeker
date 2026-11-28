@@ -40,30 +40,60 @@ export function sourceOfTools(toolsUsed = []) {
   return "";
 }
 
-/** The note appended to an assistant message in the next turn's context. */
-export function evidenceNote(evidence) {
+const NOTE_DIGEST_CHARS = 320;
+const NOTE_DIGEST_TOTAL = 1100;
+
+/**
+ * The note appended to an assistant message in the next turn's context.
+ *
+ * The source and the lookups are always cheap. The digests — what the tools
+ * actually returned — only travel with the most recent assistant turn: older
+ * turns are already represented by the prose that was written from them.
+ */
+export function evidenceNote(evidence, { digests = false } = {}) {
   if (!evidence?.source) return "";
   const lookups = (evidence.lookups || [])
     .map((lookup) => `${lookup.name}(${JSON.stringify(compactArgs(lookup.args || {}))})`)
     .join(", ");
-  return `[This turn's sources: ${evidence.source}${lookups ? `; lookups: ${lookups}` : ""}]`;
+  const lines = [`[This turn's sources: ${evidence.source}${lookups ? `; lookups: ${lookups}` : ""}]`];
+  if (digests && Array.isArray(evidence.digests) && evidence.digests.length > 0) {
+    let budget = NOTE_DIGEST_TOTAL;
+    const read = [];
+    for (const entry of evidence.digests) {
+      if (budget <= 0) break;
+      const text = String(entry.digest || "").replace(/\s+/g, " ").trim().slice(0, NOTE_DIGEST_CHARS);
+      if (!text) continue;
+      budget -= text.length;
+      read.push(`- ${entry.name}(${JSON.stringify(compactArgs(entry.args || {}))}) → ${text}`);
+    }
+    if (read.length > 0) lines.push(`[What it read:\n${read.join("\n")}]`);
+  }
+  return lines.join("\n");
 }
 
 /** Messages for the model and the router: text, plus each turn's source. */
 export function contextMessages(messages, { filter = true } = {}) {
-  return (Array.isArray(messages) ? messages : [])
-    .filter(
-      (message) =>
-        message &&
-        (!filter ||
-          ((message.role === "user" || message.role === "assistant") &&
-            typeof message.content === "string")),
-    )
-    .map((message) => {
-      const note = message.role === "assistant" ? evidenceNote(message.evidence) : "";
-      return {
-        role: message.role,
-        content: note ? `${message.content}\n\n${note}` : message.content,
-      };
-    });
+  const kept = (Array.isArray(messages) ? messages : []).filter(
+    (message) =>
+      message &&
+      (!filter ||
+        ((message.role === "user" || message.role === "assistant") &&
+          typeof message.content === "string")),
+  );
+  // Only the last answer needs its full digests; the turn before it is already
+  // summarised by the prose it produced.
+  const lastAssistant = kept.reduce(
+    (at, message, index) => (message.role === "assistant" ? index : at),
+    -1,
+  );
+  return kept.map((message, index) => {
+    const note =
+      message.role === "assistant"
+        ? evidenceNote(message.evidence, { digests: index === lastAssistant })
+        : "";
+    return {
+      role: message.role,
+      content: note ? `${message.content}\n\n${note}` : message.content,
+    };
+  });
 }

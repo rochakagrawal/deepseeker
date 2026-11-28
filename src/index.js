@@ -2541,18 +2541,24 @@ async function classifyWithDirect(env, prompt) {
 
 async function routeQuestion(env, question, context = [], options = {}) {
   if (!question) return null;
-  // The classifier sees more of the last answer than a 300-character slice: a
-  // long answer's closing lines carry the source note, and cutting them off is
-  // how a mailbox answer looked like a brand-new question.
-  const excerptFor = (message) => {
+  // The whole recent thread, not a 300-character slice per message. The
+  // classifier's remaining job — what shape the answer takes, and whether the
+  // answer lives in this conversation or outside it — is decided by what was
+  // actually said. Cutting the previous answer's closing lines is how a
+  // mailbox answer looked like a brand-new web question.
+  const allMessages = Array.isArray(context) ? context : [];
+  const parts = [];
+  let budget = 6000;
+  for (let index = allMessages.length - 1; index >= 0 && budget > 0 && parts.length < 8; index -= 1) {
+    const message = allMessages[index];
     const text = String(message.content || "");
-    if (text.length <= 900) return text;
-    return `${text.slice(0, 500)}…${text.slice(-400)}`;
-  };
-  const recent = (Array.isArray(context) ? context : [])
-    .slice(-4)
-    .map((message) => `${message.role}: ${excerptFor(message)}`)
-    .join("\n");
+    if (!text.trim()) continue;
+    const line =
+      text.length <= budget ? `${message.role}: ${text}` : `${message.role}: …${text.slice(-budget)}`;
+    parts.unshift(line);
+    budget -= Math.min(text.length, budget);
+  }
+  const recent = parts.join("\n");
 
   // The classifier answers first. The heuristics used to run first and the
   // model was only consulted when they found nothing, which made vocabulary

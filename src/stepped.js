@@ -153,6 +153,10 @@ export function initialState({ body, owner, requestId, stepUnit = STEP_UNIT.roun
     verificationStarted: false,
     verification: null,
     toolsUsed: [],
+    // What each tool actually returned, condensed. Tool names alone let the
+    // next turn know a mailbox was read; the digest lets it quote what the
+    // mailbox said.
+    digests: [],
     sources: [],
     mapBlocks: [],
     flightBlocks: [],
@@ -251,7 +255,22 @@ function evidenceSummary(state) {
     .filter((tool) => /^gmail_|^calendar_|^(research|web_search|read_url|market|transit_route|flight)$/.test(tool.name))
     .slice(-6)
     .map((tool) => ({ name: tool.name, args: compactArgs(tool.args) }));
-  return { source, ...(lookups.length > 0 ? { lookups } : {}) };
+  return {
+    source,
+    ...(lookups.length > 0 ? { lookups } : {}),
+    ...(state.digests?.length > 0 ? { digests: state.digests.slice(-DIGEST_COUNT) } : {}),
+  };
+}
+
+const DIGEST_COUNT = 4;
+const DIGEST_CHARS = 700;
+
+/** Keep a short, cleaned copy of what a tool returned, for the next turn. */
+function noteDigest(state, name, args, content) {
+  const text = String(content || "").replace(/\s+/g, " ").trim();
+  if (!text) return;
+  state.digests.push({ name, args: compactArgs(args), digest: text.slice(0, DIGEST_CHARS) });
+  if (state.digests.length > DIGEST_COUNT) state.digests.shift();
 }
 
 function addSources(state, text, limit = 8) {
@@ -1146,6 +1165,7 @@ async function runRoutedTool(state, io, deps, routed) {
       if (routed.tool === "show_map") state.counts.show_map += 1;
       if (routed.tool === "image_search") state.counts.image_search += 1;
       state.toolsUsed.push({ name: routed.tool, ok: true, args: routed.args || {} });
+      noteDigest(state, routed.tool, routedArgs, text);
       // The router said a photograph would help, so fetch real ones now. The
       // model still decides whether to show one; without URLs it cannot.
       if (
@@ -1223,6 +1243,7 @@ async function gatherStep(state, io, deps) {
         });
         state.stageMs.tools += Date.now() - started;
         state.toolsUsed.push({ name: verifyStep.tool, ok: true, args: verifyStep.args || {} });
+        noteDigest(state, verifyStep.tool, verifyStep.args, content);
         // The evidence is in hand; offering the same search again invited a
         // duplicate research round that added seconds for nothing.
         if (verifyStep.tool === "research" || verifyStep.tool === "web_search") {
@@ -1548,6 +1569,7 @@ async function gatherSettle(state, io, deps) {
     state.toolsUsed.push(
       entry.ok ? { name, ok: true, args: entry.args || {} } : { name, ok: false, error: entry.error },
     );
+    if (entry.ok) noteDigest(state, name, entry.args, content);
     addMapBlock(state, content);
     if (name === "image_search" && entry.ok) {
       collectPhotoBlocks(state, String(entry.args?.query || ""), content);
@@ -1761,6 +1783,7 @@ async function writeStep(state, io, deps) {
               }
             }
             state.toolsUsed.push({ name: "web_search", ok: true, args: { query } });
+            noteDigest(state, "web_search", { query }, content);
           },
           firstTokenFallbackMs: turn.fastRequested ? 20_000 : 0,
           signal: io.signal,
@@ -1818,6 +1841,7 @@ async function writeStep(state, io, deps) {
             content = `The ${name} tool failed: ${error instanceof Error ? error.message : String(error)}. Say so plainly; do not work around it silently.`;
           }
           state.toolsUsed.push({ name, ok, ...(ok ? { args } : {}) });
+          if (ok) noteDigest(state, name, args, content);
           addMapBlock(state, content);
           if (WEB_SOURCE_TOOLS.has(name)) addSources(state, content);
           state.thread.push({
