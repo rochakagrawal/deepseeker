@@ -180,8 +180,11 @@
   gap: 10px;
   padding: 12px;
   border-radius: 14px;
-  background: var(--ds-surface, #fff);
-  border: 1px solid var(--ds-border, rgba(0, 0, 0, 0.1));
+  /* The app's own surface tokens, not a guessed --ds-surface fallback: the
+     fallback was white in dark mode, so every label was white on white. */
+  background: var(--dsw-specific-menu, var(--dsw-alias-bg-layer-3, #fff));
+  color: var(--dsw-alias-label-primary, #111);
+  border: 1px solid var(--dsw-alias-border-l2, rgba(0, 0, 0, 0.12));
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
   position: absolute;
   bottom: 44px;
@@ -204,7 +207,7 @@
   gap: 6px;
 }
 .retryOption {
-  border: 1px solid var(--ds-border, rgba(0, 0, 0, 0.12));
+  border: 1px solid var(--dsw-alias-border-l2, rgba(0, 0, 0, 0.12));
   background: transparent;
   border-radius: 999px;
   padding: 4px 10px;
@@ -213,8 +216,8 @@
   color: inherit;
 }
 .retryOptionOn {
-  border-color: var(--ds-accent, #b4552d);
-  color: var(--ds-accent, #b4552d);
+  border-color: var(--dsw-alias-brand-primary, #b4552d);
+  color: var(--dsw-alias-brand-primary, #b4552d);
   font-weight: 600;
 }
 .retryActions {

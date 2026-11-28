@@ -273,6 +273,44 @@ function noteDigest(state, name, args, content) {
   if (state.digests.length > DIGEST_COUNT) state.digests.shift();
 }
 
+/**
+ * Link inline citation markers to the sources collected for this turn.
+ *
+ * The writer is given the numbered list and asked for [[n]]. A link is what the
+ * reader can open; a bare number is not. Markers outside the list are left
+ * alone, so a legal citation like [2024] cannot be rewritten by accident.
+ */
+/**
+ * The citation rule and the numbered list, rebuilt whenever sources change.
+ *
+ * It has to travel with the round that writes the answer. The first tool round
+ * often writes it directly, and that round's prompt was built before this.
+ */
+function citationNoteFor(state) {
+  const sources = state.sources || [];
+  if (sources.length === 0) return "";
+  return [
+    "",
+    "",
+    "FINAL FORMAT RULE, which overrides any habit of pasting URLs: every sentence that states a figure, a date, a quotation or a fact taken from a page must end with a marker like [2].",
+    'Example: "GST rose to 9% on 1 January 2024 [2]."',
+    "The number is the source's position in this list:",
+    ...sources.slice(0, 8).map((url, index) => `${index + 1}. ${url}`),
+    "Write the marker as the number in square brackets. Never put a raw URL in the body, and do not add a Sources section: the app adds the numbered list.",
+  ].join("\n");
+}
+
+export function linkCitations(text, sources) {
+  return String(text || "").replace(
+    /\[\[(\d{1,2})\]\]|\[(\d{1,2})\](?!\()/g,
+    (match, double, single) => {
+      const number = double || single;
+      const url = (sources || [])[Number(number) - 1];
+      return url ? `[${number}](${url})` : match;
+    },
+  );
+}
+
 function addSources(state, text, limit = 8) {
   for (const url of String(text || "").match(/https?:\/\/[^\s)"']+/g) || []) {
     const clean = url.replace(/[.,;]+$/, "");
@@ -1367,7 +1405,7 @@ async function gatherModel(state, io, deps) {
     // Tool rounds use the research model; the final prose uses the writer.
     model: turn.researchModel || turn.modelForTurn,
     messages: state.thread,
-    systemPrompt: state.toolSystem,
+    systemPrompt: `${state.toolSystem}${citationNoteFor(state)}`,
     key: state.key,
     conversationId: turn.conversation.id,
     reasoningEffort: deps.effortForRound(turn.plan, { toolRan: state.toolsUsed.length > 0 }),
@@ -1698,11 +1736,18 @@ async function writeStep(state, io, deps) {
         state.routed?.answerFrom === "conversation" && !briefPlan
           ? "\n\nThis is a recall or summary of what is already here. Keep it compact: a short list of the points, not an essay, and do not announce that you are checking anything."
           : "";
+      // The reader should be able to see which page a figure or a quotation
+      // came from, not just find a list at the bottom. The writer gets the
+      // numbered list and cites [[n]]; the engine turns that into a link.
+      const citationNote = citationNoteFor(state);
+      if (citationNote) {
+        pushEvent(state.trace, { kind: "note", note: `citation list: ${state.sources.length} sources` });
+      }
       const finalSystem = turn.nativeSearch
-        ? `${turn.systemText}\n\nThe user asked for a web search. Use the web_search tool first, then answer from what it returns, and cite the sources you used.${evidenceNote}${briefContract}${compactNote}`
+        ? `${turn.systemText}\n\nThe user asked for a web search. Use the web_search tool first, then answer from what it returns.${evidenceNote}${briefContract}${compactNote}${citationNote}`
         : turn.useTools
-          ? `${state.toolSystem}\n${cardNote ? `\n${cardNote}\n` : ""}\n${deps.NO_TOOL_PROSE}${evidenceNote}${briefContract}${compactNote}`
-          : `${turn.systemText}${briefContract}${compactNote}`;
+          ? `${state.toolSystem}\n${cardNote ? `\n${cardNote}\n` : ""}\n${deps.NO_TOOL_PROSE}${evidenceNote}${briefContract}${compactNote}${citationNote}`
+          : `${turn.systemText}${briefContract}${compactNote}${citationNote}`;
       const writeStartedAt = Date.now();
       if (briefPlan && typeof deps.briefSectionPrompt === "function") {
         // One call per section: the reader sees the bottom line in seconds,
@@ -1850,12 +1895,19 @@ async function writeStep(state, io, deps) {
             content: deps.wrapUntrusted(name, cleanEvidence(deps, content || "(no output)")),
           });
         }
+        // The prose before a tool call is a preamble ("let me check the
+        // figures"), not the answer. Merging it with the answer produced two
+        // answers in one bubble — and therefore two "Answered in" footers.
+        if (String(answer.text || "").trim()) {
+          io.send({ type: "reset" });
+          state.streamedText = state.cardPrefix || "";
+          if (state.cardPrefix) io.send({ type: "delta", text: state.cardPrefix });
+        }
         const partStarted = Date.now();
         const part = await writeOnce();
         state.stageMs.model += Date.now() - partStarted;
         addUsage(state, part.usage);
-        const merged = mergeContinuation(answer.text || "", part.text || "");
-        answer = { ...part, text: merged };
+        answer = { ...part, text: String(part.text || "") };
       }
       // If two tool rounds produced no prose, ask once more with no tools: a
       // turn that built a file must still tell the reader where it is.
@@ -2275,6 +2327,14 @@ async function writeStep(state, io, deps) {
       }
     }
     answer.text = deps.withMapBlock(`${state.cardPrefix || ""}${answer.text}`, state.mapBlocks, state.flightBlocks, state.specBlocks, state.transitBlocks);
+    // [[2]] becomes [2](url): a number the reader can open.
+    const linked = linkCitations(answer.text, state.sources);
+    if (linked !== answer.text) {
+      answer.text = linked;
+      state.streamedText = linked;
+      io.send({ type: "reset" });
+      io.send({ type: "delta", text: linked });
+    }
     // A card written as ```place {json}``` on one line is inline code to a
     // markdown parser, so the JSON was printed instead of drawn. Repair it in
     // the stored text, then replace the streamed bubble.
@@ -2294,7 +2354,11 @@ async function writeStep(state, io, deps) {
     // A researched answer shows where it came from, unless the model already
     // cited its own links.
     if (state.sources.length > 0 && !/\]\(https?:/i.test(answer.text)) {
-      const list = state.sources.slice(0, 5).map((url) => `- ${url}`).join("\n");
+      // Numbered, so an inline [3] points at the same line a reader sees.
+      const list = state.sources
+        .slice(0, 8)
+        .map((url, index) => `${index + 1}. ${url}`)
+        .join("\n");
       const block = `\n\nSources:\n${list}`;
       answer.text = `${answer.text}${block}`;
       io.send({ type: "delta", text: block });

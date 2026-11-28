@@ -22,7 +22,10 @@ test("the writer can call a tool mid answer and continue", () => {
   assert.match(stepped, /\.\.\.\(writerTools\.length > 0 \? \{ tools: writerTools, toolChoice: "auto" \} : \{\}\)/);
   assert.match(stepped, /while \(\s*Array\.isArray\(answer\.toolCalls\)/);
   assert.match(stepped, /role: "assistant",\s*\n\s*content: answer\.text \|\| null,\s*\n\s*tool_calls: answer\.toolCalls/);
-  assert.match(stepped, /const merged = mergeContinuation\(answer\.text \|\| "", part\.text \|\| ""\)/);
+  // The prose before a tool call is a preamble, not the answer: merging it
+  // with the final answer put two answers and two footers in one bubble.
+  assert.match(stepped, /answer = \{ \.\.\.part, text: String\(part\.text \|\| ""\) \}/);
+  assert.match(stepped, /The prose before a tool call is a preamble/);
   // A tool failure is written into the thread, not swallowed.
   assert.match(stepped, /The \$\{name\} tool failed: .*Say so plainly/);
 });

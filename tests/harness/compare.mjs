@@ -16,6 +16,11 @@ import { SCENARIOS, runScenario } from "./parity.mjs";
 // model round of a turn, where the old engine stored only the last one. With a
 // tool round that is 20/10 against 10/5, and the new number is the one the
 // provider actually billed.
+// The sources list changed from bullets to numbers so an inline citation can
+// point at it. It is chrome, not content, so both forms compare equal.
+const normalizeSources = (text) =>
+  String(text || "").replace(/^(\d+)\. (https?:\/\/\S+)$/gm, "- $2");
+
 const withoutTokens = (row) => {
   if (!row) return row;
   const { prompt_tokens, response_tokens, messages, ...rest } = row;
@@ -28,7 +33,12 @@ const withoutTokens = (row) => {
   if (typeof messages === "string") {
     try {
       cleaned = JSON.stringify(
-        JSON.parse(messages).map(({ evidence, tools, ...message }) => message)
+        JSON.parse(messages).map(({ evidence, tools, ...message }) => ({
+          ...message,
+          ...(typeof message.content === "string"
+            ? { content: normalizeSources(message.content) }
+            : {}),
+        }))
       );
     } catch {
       cleaned = messages;
@@ -60,7 +70,7 @@ for (const scenario of SCENARIOS) {
   });
   const expected = golden[scenario.name];
   const same = {
-    text: actual.text === expected.text,
+    text: normalizeSources(actual.text) === normalizeSources(expected.text),
     row: JSON.stringify(withoutTokens(actual.row)) === JSON.stringify(withoutTokens(expected.row)),
     calls: JSON.stringify(actual.calls) === JSON.stringify(expected.calls),
   };
