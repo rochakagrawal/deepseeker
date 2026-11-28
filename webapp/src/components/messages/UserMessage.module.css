@@ -102,3 +102,11 @@
   gap: 8px;
   margin: 6px 10px 10px;
 }
+
+/* iOS needs a 44px target: the icon stays 16px, the button grows around it. */
+@media (pointer: coarse) {
+  .actions button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

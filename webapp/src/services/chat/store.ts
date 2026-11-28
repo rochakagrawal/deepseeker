@@ -747,8 +747,16 @@ export const editMessage = (sessionId: string, messageId: string, content: strin
     return false
   }
   const session = getSession(sessionId)
-  if (!session || getStreamController(sessionId)) {
+  if (!session) {
     return false
+  }
+  // Editing a question while its answer is streaming is a normal thing to
+  // want, and it means "stop that answer". It used to return false instead,
+  // which left the editor open and the send button doing nothing.
+  const live = getStreamController(sessionId)
+  if (live) {
+    userStopped.add(sessionId)
+    live.abort()
   }
   const path = getVisibleMessages(session)
   const index = path.findIndex((message) => message.id === messageId)

@@ -3,7 +3,7 @@ import clsx from 'clsx'
 import { memo, useLayoutEffect, useRef, useState } from 'react'
 import { useIsMobile } from '../../app/viewport.js'
 import { IconEditOutline16 } from '../base/icons.js'
-import { editMessage, retryUpload } from '../../services/chat/store.js'
+import { editMessage, retryUpload, stopReply } from '../../services/chat/store.js'
 import { stopReadAloud } from '../../services/speech/readAloud.js'
 import type { UserMessage as UserMessageType } from '../../services/chat/types.js'
 import { attachmentUrlFromText, displayUserText } from '../../services/chat/displayText.js'
@@ -47,7 +47,10 @@ export const UserMessage = memo(function UserMessage({
   const [draft, setDraft] = useState(() => displayUserText(message.content))
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const isMobile = useIsMobile()
-  const canSend = !busy && (draft.trim() !== '' || message.files.length > 0)
+  // Editing is allowed while the answer is still being written: pressing edit
+  // stops the reply. Refusing it was invisible on iOS — a disabled icon looks
+  // the same, so the tap simply did nothing.
+  const canSend = draft.trim() !== '' || message.files.length > 0
 
   useLayoutEffect(() => {
     const textarea = textareaRef.current
@@ -129,8 +132,10 @@ export const UserMessage = memo(function UserMessage({
                 icon={<IconEditOutline16 />}
                 tooltip={t('editMessage')}
                 tooltipPlacement="bottom"
-                disabled={busy}
                 onClick={() => {
+                  // A live answer is replaced by the edit; stop it first so the
+                  // two do not write over each other.
+                  if (busy) stopReply(sessionId)
                   setDraft(displayUserText(message.content))
                   setEditing(true)
                 }}
