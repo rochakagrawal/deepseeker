@@ -28,3 +28,11 @@ test("the engine sends the guide on every turn (21 Nov)", () => {
   assert.match(engine, /import \{ BLOCK_GUIDE \} from "\.\/lib\/blocks\.js"/);
   assert.match(engine, /VOICE_NOTE,\s*\n\s*BLOCK_GUIDE,/);
 });
+
+test("a flow is not used for parallel ideas", async () => {
+  const { BLOCK_GUIDE } = await import("../src/lib/blocks.js");
+  const guide = String(BLOCK_GUIDE);
+  assert.match(guide, /A ```flow is a chain/);
+  assert.match(guide, /Parallel ideas/);
+  assert.match(guide, /never a flow/);
+});
