@@ -94,7 +94,7 @@ def post(report):
         response.read()
 
 run_id = previous.get("id") or f"auto-{datetime.datetime.utcnow().strftime('%Y%m%dT%H%M%S')}"
-started_at = previous.get("startedAt") or int(datetime.datetime.utcnow().timestamp() * 1000)
+started_at = previous.get("startedAt") or int(datetime.datetime.now(datetime.timezone.utc).timestamp() * 1000)
 window_ms = previous.get("windowMs") or int(os.environ.get("MINUTES", "15") or 15) * 60 * 1000
 if not reuse:
     # The panel can show "running" while the check reads the traces. If this
@@ -225,7 +225,7 @@ else:
 report = {
     "id": run_id,
     "startedAt": started_at,
-    "finishedAt": int(datetime.datetime.utcnow().timestamp() * 1000),
+    "finishedAt": int(datetime.datetime.now(datetime.timezone.utc).timestamp() * 1000),
     "status": status,
     "windowMs": window_ms,
     "turns": turns,
