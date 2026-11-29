@@ -1842,9 +1842,11 @@ async function writeStep(state, io, deps) {
         pushEvent(state.trace, { kind: "note", note: `citation list: ${state.sources.length} sources` });
       }
       const longFormNote =
-        (state.plan?.prose?.maxWords || 0) >= 600
+        state.plan?.longForm === "story"
           ? "\n\nThe reader asked for the full story. Write it at length, act by act, with the names that matter, through the ending and what it means. Do not compress it into a summary, and do not invent a plot you have not read: if the title cannot be verified, say so."
-          : "";
+          : state.plan?.longForm === "advisory"
+            ? "\n\nThe reader asked an open question about options. Answer it as a structured briefing: first the layers or categories that matter, then concrete named options with their cost and constraints, then the trade-offs, then a short recommendation for the reader's own setup. Use headings and a table only where it earns its place; a three row summary is not enough. Name the sources of the options you list."
+            : "";
       const finalSystem = turn.nativeSearch
         ? `${turn.systemText}\n\nThe user asked for a web search. Use the web_search tool first, then answer from what it returns.${evidenceNote}${briefContract}${compactNote}${citationNote}${longFormNote}`
         : turn.useTools

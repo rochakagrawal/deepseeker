@@ -306,10 +306,21 @@ export function buildPlan({ intent, routed, question, context = [], images = 0, 
   const brief = looksLikeQuestionnaire(question) ? null : briefFor(String(question || ""));
   // "The full story" is a shape request, not a topic. Compressing a synopsis
   // into the default short answer is what made a plot summary shallow.
+  const questionText = String(question || "");
   const fullStory =
     /\b(full (?:story|plot|synopsis)|plot synopsis|detailed (?:plot|synopsis|story)|ending explained|spoilers?|what happens in)\b/i.test(
-      String(question || ""),
+      questionText,
     );
+  // An open question about options ("what other features are out there",
+  // "what would you recommend") is a briefing, not a paragraph. The default
+  // shape compressed it into a three row table.
+  const advisory =
+    !fullStory &&
+    questionText.length > 80 &&
+    /\b(what (?:other )?(?:features|options|tools|servers|apis|integrations) (?:are|is) (?:out there|available)|what else (?:is|is there|are there)|what are the options|recommend|suggest|what would you|how would you|help me (?:choose|decide|plan)|landscape|ecosystem|best way to|what should i (?:build|integrate|use))\b/i.test(
+      questionText,
+    );
+  const longForm = fullStory ? "story" : advisory ? "advisory" : "";
   const plan = {
     version: 1,
     intent: intent?.intent || "answer",
@@ -325,9 +336,16 @@ export function buildPlan({ intent, routed, question, context = [], images = 0, 
     presentation,
     evidence,
     brief,
-    prose: fullStory
-      ? { maxWords: 900, structure: ["setup", "turning points", "ending", "what it means"] }
+    prose: longForm
+      ? {
+          maxWords: 900,
+          structure:
+            longForm === "story"
+              ? ["setup", "turning points", "ending", "what it means"]
+              : ["what matters", "named options", "trade-offs", "recommendation"],
+        }
       : proseFor(presentation),
+    longForm,
     audit: routed?.audit || {},
   };
   // A trust check is about evidence, not pictures: a photograph of the sender
