@@ -1623,6 +1623,12 @@ async function prepareTurn(request, env, owner = "") {
   }
   const writerProvider = writerModel === GROQ_WRITER_ID ? "groq" : provider;
   const writerKey = writerProvider === "groq" ? String(env?.GROQ_API_KEY || "").trim() : key;
+  // The free Groq writer needs a minute between parts, so an exhaustive answer
+  // spans several. Give that writer the wall clock to finish instead of cutting
+  // it at the standard turn deadline.
+  if (writerProvider === "groq") {
+    plan.deadlineMs = Math.max(Number(plan.deadlineMs) || 0, 420_000);
+  }
   // Research is the tool rounds: which queries to ask, which pages to open.
   // Routing is untouched and stays on the free classifier.
   const askedResearch = typeof body.researchModel === "string" ? body.researchModel.trim() : null;

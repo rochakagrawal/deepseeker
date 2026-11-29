@@ -27,7 +27,7 @@ test("only that writer id routes to the Groq provider", () => {
 test("the Groq payload budgets the free-tier tokens", () => {
   const provider = readFileSync(new URL("../src/provider.js", import.meta.url), "utf8");
   assert.match(provider, /const GROQ_BASE = "https:\/\/api\.groq\.com\/openai\/v1"/);
-  assert.match(provider, /8000 - groq\.inputTokens - 500/);
+  assert.match(provider, /8000 - groq\.inputTokens - 600/);
   assert.match(provider, /groq rate limit; waiting/);
 });
 
@@ -35,4 +35,16 @@ test("the research model does not write when a different writer is chosen", () =
   const engine = readFileSync(new URL("../src/stepped.js", import.meta.url), "utf8");
   assert.match(engine, /const writerIsDifferent =/);
   assert.match(engine, /if \(cleaned && !writerIsDifferent\)/);
+});
+
+test("the free Groq writer continues up to four parts", () => {
+  const engine = readFileSync(new URL("../src/stepped.js", import.meta.url), "utf8");
+  assert.match(engine, /const continuationLimit = writerProvider === "groq" \? 4 : 2/);
+  assert.match(engine, /continuations < continuationLimit/);
+});
+
+test("a continuation keeps the end of the answer", () => {
+  const provider = readFileSync(new URL("../src/provider.js", import.meta.url), "utf8");
+  assert.match(provider, /message\.role === "assistant"/);
+  assert.match(provider, /slice\(-keep\)/);
 });

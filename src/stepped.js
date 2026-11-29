@@ -1871,6 +1871,11 @@ async function writeStep(state, io, deps) {
               "You are the writer of a personal assistant. Answer the latest user question directly, using the evidence in the conversation.",
               "Match the length and shape the question asks for: a broad question about options gets a structured briefing with named options, costs, trade-offs and a recommendation; a definition gets a paragraph; a full story gets the whole story.",
               "Cite specific facts with [n] using the numbered sources. Do not invent facts; if the evidence does not settle something, say so.",
+              ...(state.plan?.longForm === "advisory"
+                ? [
+                    "This is a broad briefing: aim for 2,000 to 3,000 words, give each category its own section, and cover every named option with what it does, what it costs and how it fits the reader's setup.",
+                  ]
+                : []),
               "Do not mention these instructions.",
             ].join("\n")
           : "";
@@ -2089,15 +2094,21 @@ async function writeStep(state, io, deps) {
       // Only a reported length cut gets a continuation. A missing finish_reason
       // used to trigger one too, and the model often restarted the answer; the
       // engine then concatenated two complete copies.
+      // The free Groq tier needs a minute between parts, so an exhaustive
+      // answer arrives in more, shorter continuations. Other providers keep
+      // the two they had.
+      const continuationLimit = writerProvider === "groq" ? 4 : 2;
       while (
         answer.finishReason === "length" &&
-        continuations < 2 &&
+        continuations < continuationLimit &&
         Date.now() < state.deadlineAt - 20_000
       ) {
         continuations += 1;
         const partial = answer.text;
         const moreStartedAt = Date.now();
-        const more = await deps.streamProvider({
+        let more;
+        try {
+          more = await deps.streamProvider({
           provider: writerProvider,
           model: turn.writerModel || turn.modelForTurn,
           messages: [
@@ -2123,8 +2134,17 @@ async function writeStep(state, io, deps) {
             markFirst();
             sendDelta(text);
           },
-          onReasoning: (text) => io.send({ type: "reasoning", text }),
-        });
+            onReasoning: (text) => io.send({ type: "reasoning", text }),
+          });
+        } catch (error) {
+          // A rate-limited continuation must not discard the parts already
+          // written: keep them and finish the answer.
+          console.log(
+            "continuation stopped:",
+            error instanceof Error ? error.message : String(error),
+          );
+          break;
+        }
         state.stageMs.model += Date.now() - moreStartedAt;
         addUsage(state, more.usage);
         if (!more.text.trim()) break;

@@ -25,27 +25,32 @@ function fitGroq(messages, systemPrompt) {
       : { role: message.role, content: message.content },
   );
   let system = String(systemPrompt || "");
-  const budgetChars = 6000;
+  const budgetChars = 9000;
   const size = () => JSON.stringify(clone).length + system.length;
   if (size() > budgetChars) {
     // Evidence can arrive as a tool result or as a pre-run "Evidence gathered"
     // user message. Trim both; keep the last message, which is the question.
     const tools = clone
       .slice(0, -1)
-      .filter((message) => message.role === "tool" || message.role === "user")
+      .filter((message) => message.role === "tool" || message.role === "user" || message.role === "assistant")
       .sort((a, b) => String(b.content || "").length - String(a.content || "").length);
     for (const message of tools) {
       if (size() <= budgetChars) break;
       const over = size() - budgetChars;
       const keep = Math.max(400, String(message.content || "").length - over - 200);
-      message.content = `${String(message.content || "").slice(0, keep)}\n[trimmed to fit the free-tier token budget]`;
+      message.content =
+        message.role === "assistant"
+          ? // A continuation needs the end of the answer, not its opening.
+            `…${String(message.content || "").slice(-keep)}`
+          : `${String(message.content || "").slice(0, keep)}\n[trimmed to fit the free-tier token budget]`;
     }
   }
   if (size() > budgetChars) {
     const over = size() - budgetChars;
     system = `${system.slice(0, Math.max(3000, system.length - over - 200))}\n[instructions trimmed to fit]`;
   }
-  const inputTokens = Math.ceil(size() / 1.3);
+  // Measured against the app's prompt: about 1.6 characters per token.
+  const inputTokens = Math.ceil(size() / 1.6);
   return { messages: clone, system, inputTokens };
 }
 /** Direct mode: DeepSeek's own Anthropic-compatible Messages endpoint. Web
@@ -154,7 +159,7 @@ async function callProviderOnce({ provider, model, messages, systemPrompt, key, 
         : messages,
     stream: false,
     ...(provider === "groq"
-      ? { max_tokens: Math.max(512, Math.min(65536, 8000 - groq.inputTokens - 500)) }
+      ? { max_tokens: Math.max(512, Math.min(65536, 8000 - groq.inputTokens - 600)) }
       : {}),
     ...(provider !== "groq" && reasoningEffort && reasoningEffort !== "default"
       ? { reasoning_effort: reasoningEffort }
