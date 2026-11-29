@@ -4005,11 +4005,25 @@ export default {
     if (url.pathname === "/v1/debug/write" && request.method === "GET") {
       if (!who.admin) return json({ error: "owner only" }, 403);
       const question = url.searchParams.get("q") || "";
+      const provider = url.searchParams.get("provider") === "groq" ? "groq" : "gemini";
       const asked = url.searchParams.get("model") || "";
-      const model = GEMINI_WRITERS.includes(asked) ? asked : GEMINI_WRITERS[0];
-      const key = String(env?.GEMINI_API_KEY || "").trim();
+      const model =
+        provider === "groq"
+          ? GROQ_MODELS.includes(asked)
+            ? asked
+            : GROQ_MODELS[1]
+          : GEMINI_WRITERS.includes(asked)
+            ? asked
+            : GEMINI_WRITERS[0];
+      const key =
+        provider === "groq"
+          ? String(env?.GROQ_API_KEY || "").trim()
+          : String(env?.GEMINI_API_KEY || "").trim();
       if (!question) return json({ error: "q is required" }, 400);
-      if (!key) return json({ error: "no GEMINI_API_KEY" }, 400);
+      if (!key) return json({ error: `no ${provider} key` }, 400);
+      // Groq's free tier caps the 120B model at 8k tokens per minute, so the
+      // evidence has to fit; a cap makes that testable.
+      const cap = Math.min(24000, Math.max(2000, Number(url.searchParams.get("chars")) || 24000));
       try {
         const packet = await executeTool(env, "research", { query: question, pages: 4 }, {
           webProvider: "exa",
@@ -4024,27 +4038,49 @@ export default {
           "",
           `Question: ${question}`,
           "",
-          `Evidence:\n${String(packet).slice(0, 24000)}`,
+          `Evidence:\n${String(packet).slice(0, cap)}`,
         ].join("\n");
-        const response = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`,
-          {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({
-              contents: [{ role: "user", parts: [{ text: prompt }] }],
-              generationConfig: { temperature: 0.3, maxOutputTokens: 8192 },
-            }),
-            signal: AbortSignal.timeout(120000),
-          },
-        );
+        const response =
+          provider === "groq"
+            ? await fetch("https://api.groq.com/openai/v1/chat/completions", {
+                method: "POST",
+                headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+                body: JSON.stringify({
+                  model,
+                  messages: [{ role: "user", content: prompt }],
+                  temperature: 0.3,
+                  max_tokens: 6000,
+                }),
+                signal: AbortSignal.timeout(180000),
+              })
+            : await fetch(
+                `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`,
+                {
+                  method: "POST",
+                  headers: { "content-type": "application/json" },
+                  body: JSON.stringify({
+                    contents: [{ role: "user", parts: [{ text: prompt }] }],
+                    generationConfig: { temperature: 0.3, maxOutputTokens: 8192 },
+                  }),
+                  signal: AbortSignal.timeout(120000),
+                },
+              );
         const body = await response.json().catch(() => null);
         const text =
-          body?.candidates?.[0]?.content?.parts?.map((part) => String(part?.text || "")).join("") || "";
+          provider === "groq"
+            ? String(body?.choices?.[0]?.message?.content || "")
+            : body?.candidates?.[0]?.content?.parts?.map((part) => String(part?.text || "")).join("") || "";
         if (!response.ok || !text) {
-          return json({ error: body?.error?.message || `Gemini ${response.status}`, model }, 502);
+          return json({ error: body?.error?.message || `${provider} ${response.status}`, model }, 502);
         }
-        return json({ model, chars: text.length, words: text.split(/\s+/).filter(Boolean).length, sources: urls.length, text });
+        return json({
+          provider,
+          model,
+          chars: text.length,
+          words: text.split(/\s+/).filter(Boolean).length,
+          sources: urls.length,
+          text,
+        });
       } catch (error) {
         return json({ error: error instanceof Error ? error.message : String(error) }, 502);
       }
