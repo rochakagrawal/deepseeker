@@ -163,8 +163,11 @@ for row in rows:
         add("high", "contradicted", "a claim contradicts its own evidence", f"{claims['contradicted']} claim(s)")
 
     ms = int(outcome.get("ms") or 0)
-    if ms > 75000:
-        add("medium", "slow_turn", "the turn took over 75 seconds", f"{round(ms / 1000)} s")
+    # The free Groq writer waits for its minute between parts; a 100 s answer
+    # there is expected, not a defect. Only flag it if it runs away.
+    long_writer = str(trace.get("writer") or "") == "openai/gpt-oss-120b"
+    if ms > (180000 if long_writer else 75000):
+        add("medium", "slow_turn", "the turn took too long", f"{round(ms / 1000)} s")
     elif ms > 45000:
         add("low", "slow_turn", "the turn took over 45 seconds", f"{round(ms / 1000)} s")
 
