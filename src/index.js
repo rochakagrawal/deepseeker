@@ -47,7 +47,7 @@ import { checkClaims, findContradictions } from "./lib/claims.js";
 import { parseVerification, verificationPrompt, verifyClaimsWithModel, verifyCitationsWithModel } from "./lib/verify.js";
 import { traceText } from "./lib/trace.js";
 import { BLOCK_GUIDE } from "./lib/blocks.js";
-import { GEMINI_WRITERS } from "./lib/models.js";
+import { GEMINI_WRITERS, GROQ_WRITER_ID } from "./lib/models.js";
 import { planEviction } from "./storage.js";
 import { beginTurn, finishTurn, pruneTurnLog, recentTurns } from "./turnlog.js";
 import { callProvider, fallbackFor, serverKey, streamProvider, GO_DEFAULT_MODEL, DEEPSEEK_DEFAULT_MODEL } from "./provider.js";
@@ -1604,9 +1604,14 @@ async function prepareTurn(request, env, owner = "") {
   const askedWriter = typeof body.writerModel === "string" ? body.writerModel.trim() : null;
   const providerDefault = defaultModel(env, provider);
   let writerModel = modelForTurn;
+  // The Groq writer is provider-independent: it is chosen on its own, with
+  // the Groq key, whatever the conversation's provider is.
+  const groqWriter = askedWriter === GROQ_WRITER_ID && String(env?.GROQ_API_KEY || "").trim();
   if (askedWriter !== null) {
     if (askedWriter === "") {
       writerModel = providerDefault;
+    } else if (askedWriter === GROQ_WRITER_ID) {
+      writerModel = groqWriter ? askedWriter : providerDefault;
     } else if (provider === "opencode-go" && WRITER_MODELS.has(askedWriter)) {
       // Pro is text only: an image turn keeps the vision default.
       const textOnly = askedWriter === "deepseek-v4-pro";
@@ -1616,6 +1621,8 @@ async function prepareTurn(request, env, owner = "") {
       writerModel = providerDefault;
     }
   }
+  const writerProvider = writerModel === GROQ_WRITER_ID ? "groq" : provider;
+  const writerKey = writerProvider === "groq" ? String(env?.GROQ_API_KEY || "").trim() : key;
   // Research is the tool rounds: which queries to ask, which pages to open.
   // Routing is untouched and stays on the free classifier.
   const askedResearch = typeof body.researchModel === "string" ? body.researchModel.trim() : null;
@@ -1625,7 +1632,8 @@ async function prepareTurn(request, env, owner = "") {
       askedResearch !== "" &&
       provider === "opencode-go" &&
       WRITER_MODELS.has(askedResearch) &&
-      askedResearch !== "deepseek-v4-pro"
+      askedResearch !== "deepseek-v4-pro" &&
+      askedResearch !== GROQ_WRITER_ID
         ? askedResearch
         : providerDefault;
   }
@@ -1692,7 +1700,7 @@ async function prepareTurn(request, env, owner = "") {
     }
   }
 
-  return { body, provider, key, groups, tools, useTools, webProvider, toolChoice, generatedImageUrl, imageGenError, conversation, reasoningEffort, effortForTurn, systemText, context, modelForTurn, writerModel, researchModel, question, questionContent, visionUsed, resolved, memory, reference, fastRequested, deepResearch, forceSearch, unreadableAttachment: attachmentUnreadable, plan, reasoningMode, region: userRegion };
+  return { body, provider, key, groups, tools, useTools, webProvider, toolChoice, generatedImageUrl, imageGenError, conversation, reasoningEffort, effortForTurn, systemText, context, modelForTurn, writerModel, writerProvider, writerKey, researchModel, question, questionContent, visionUsed, resolved, memory, reference, fastRequested, deepResearch, forceSearch, unreadableAttachment: attachmentUnreadable, plan, reasoningMode, region: userRegion };
 }
 
 async function chat(request, env, owner = "") {

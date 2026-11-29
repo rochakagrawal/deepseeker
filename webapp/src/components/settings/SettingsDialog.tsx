@@ -694,7 +694,7 @@ const ResearchSetting = () => {
       description={t('researchModelHint')}
       action={
         <div className={styles.writerModels}>
-          {WRITER_MODELS.filter((entry) => entry.id !== 'deepseek-v4-pro').map((entry) => (
+          {WRITER_MODELS.filter((entry) => entry.id !== 'deepseek-v4-pro' && entry.id !== 'openai/gpt-oss-120b').map((entry) => (
             <Button
               key={entry.id || 'default'}
               variant={researchModel === entry.id ? 'primary' : 'outlined'}

@@ -142,7 +142,7 @@ test("settings: profiles & PINs, admin hint, lock button, exact provider label (
   assert.match(keyField, /lockProfile/);
   // The footer names the provider that actually wrote the answer, so a
   // mid-turn fallback is labelled truthfully.
-  assert.match(index, /\(answer\.provider \|\| provider\) === "opencode-go"/);
+  assert.match(index, /const answerProvider = answer\.provider \|\| provider/);
   // A slow router must not tax the answer: 3.5 s then Groq takes over.
   assert.match(index, /AbortSignal\.timeout\(3500\)/);
 });
@@ -1435,7 +1435,7 @@ test("provenance: provider label in the footer and who-is-signed-in endpoint", (
   // The timing footer now says which provider answered (OpenCode Go first,
   // DeepSeek as the automatic fallback).
   assert.match(index, /via \$\{providerLabel\}\$\{modelName/);
-  assert.match(index, /\(answer\.provider \|\| provider\) === "opencode-go" \? "OpenCode Go" : "DeepSeek"/);
+  assert.match(index, /answerProvider === "opencode-go" \? "OpenCode Go"/);
   // /app settings can show the signed-in PIN profile.
   assert.match(index, /url\.pathname === "\/v1\/profile\/self" && request\.method === "GET"/);
   const self = readFileSync(new URL("../webapp/src/services/self.ts", import.meta.url), "utf8");

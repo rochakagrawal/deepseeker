@@ -1,0 +1,38 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFileSync } from "node:fs";
+import { MODEL_LABELS, WRITER_MODEL_IDS } from "../src/lib/models.js";
+
+// Groq's 120B is a writer choice on its own provider, not a Go model id.
+test("GPT-OSS 120B is offered as a writer", () => {
+  assert.ok(WRITER_MODEL_IDS.includes("openai/gpt-oss-120b"));
+  assert.equal(MODEL_LABELS["openai/gpt-oss-120b"], "GPT-OSS 120B (Groq)");
+  const settings = readFileSync(new URL("../webapp/src/services/settings.ts", import.meta.url), "utf8");
+  assert.match(settings, /id: 'openai\/gpt-oss-120b'/);
+  // Default stays the provider default (DeepSeek).
+  assert.match(settings, /\{ id: '', label: 'Default'/);
+});
+
+test("only that writer id routes to the Groq provider", () => {
+  const index = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.match(index, /const writerProvider = writerModel === GROQ_WRITER_ID \? "groq" : provider/);
+  assert.match(index, /const writerKey = writerProvider === "groq"/);
+  const engine = readFileSync(new URL("../src/stepped.js", import.meta.url), "utf8");
+  assert.match(engine, /const writerProvider = turn\.writerProvider \|\| provider/);
+  assert.match(engine, /key: writerKey/);
+  // No tools for the Groq writer: research rounds do the looking.
+  assert.match(engine, /writerProvider !== "groq" && writerTools\.length > 0/);
+});
+
+test("the Groq payload budgets the free-tier tokens", () => {
+  const provider = readFileSync(new URL("../src/provider.js", import.meta.url), "utf8");
+  assert.match(provider, /const GROQ_BASE = "https:\/\/api\.groq\.com\/openai\/v1"/);
+  assert.match(provider, /8000 - groq\.inputTokens - 500/);
+  assert.match(provider, /groq rate limit; waiting/);
+});
+
+test("the research model does not write when a different writer is chosen", () => {
+  const engine = readFileSync(new URL("../src/stepped.js", import.meta.url), "utf8");
+  assert.match(engine, /const writerIsDifferent =/);
+  assert.match(engine, /if \(cleaned && !writerIsDifferent\)/);
+});

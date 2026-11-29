@@ -53,12 +53,14 @@ const RetryMenu = ({
   const [research, setResearch] = useState(savedResearch)
   const [writer, setWriter] = useState(savedWriter)
   const options = WRITER_MODELS.filter((entry) => entry.id !== 'deepseek-v4-pro')
+  // Groq's 120B is a writer, not a research model.
+  const researchOptions = options.filter((entry) => entry.id !== 'openai/gpt-oss-120b')
   return (
     <div className={styles.retryMenu} data-copy-strip>
       <div className={styles.retryGroup}>
         <span className={styles.retryTitle}>{t('researchModelTitle')}</span>
         <div className={styles.retryOptions}>
-          {options.map((entry) => (
+          {researchOptions.map((entry) => (
             <button
               key={entry.id || 'default'}
               type="button"

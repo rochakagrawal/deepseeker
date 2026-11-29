@@ -1,6 +1,6 @@
 AUTO DIAGNOSTICS FIX RUN.
 
-You are in /Users/rochakandshagun/Vibe/deepseeker-auto, a dedicated git worktree on branch auto-diagnostics. Never edit the interactive checkout at /Users/rochakandshagun/Vibe/deepseeker-sync.
+You are in ~/Vibe/deepseeker-auto, a dedicated git worktree on branch auto-diagnostics. Never edit the interactive checkout at ~/Vibe/deepseeker-sync.
 
 The detection step has just written diagnostics/latest.json and posted the findings. Read that file.
 

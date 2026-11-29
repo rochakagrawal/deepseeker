@@ -200,6 +200,8 @@ export function packTurn(turn) {
     context: turn.context,
     modelForTurn: turn.modelForTurn,
     writerModel: turn.writerModel || turn.modelForTurn,
+    // The writer can live on a different provider (Groq) from the turn.
+    writerProvider: turn.writerProvider || turn.provider,
     researchModel: turn.researchModel || turn.modelForTurn,
     question: turn.question,
     questionContent: turn.questionContent,
@@ -1520,11 +1522,17 @@ async function gatherModel(state, io, deps) {
 
   if (result.toolCalls.length === 0) {
     const cleaned = deps.stripToolText(result.text);
+    // The research model may answer here, but the answer belongs to the writer.
+    // When the two are different, drop this prose and let the writer compose
+    // from the same thread — otherwise choosing GPT-OSS (or Haiku) as the
+    // writer changed nothing, because the research model had already written.
+    const writerIsDifferent =
+      Boolean(turn.writerModel) && turn.writerModel !== (turn.researchModel || turn.modelForTurn);
     // Nothing but a written-out call, or nothing at all: the writer asks for
     // prose below. (The one-invocation path has an unreachable branch here that
     // re-asked the model with CONTINUE_PROMPT; it never ran, so it is not
     // reproduced.)
-    if (cleaned) {
+    if (cleaned && !writerIsDifferent) {
       state.answer = {
         ...result,
         text: deps.stripInstructionEcho ? deps.stripInstructionEcho(cleaned) : cleaned,
@@ -1733,6 +1741,15 @@ async function gatherSettle(state, io, deps) {
 async function writeStep(state, io, deps) {
   const turn = state.turn;
   const provider = turn.provider;
+  // The writer can be a different provider from the research rounds: the Groq
+  // 120B model is chosen as a writer while the turn itself is Go or DeepSeek.
+  const writerProvider = turn.writerProvider || provider;
+  // The DO packs the turn without a key, so the Groq key is resolved from the
+  // environment rather than carried in state.
+  const writerKey =
+    writerProvider === "groq"
+      ? turn.writerKey || deps.serverKey(io.env, "groq")
+      : turn.writerKey || state.key;
   // The routed plan owns the brief (routeStep stores it on state.plan); the
   // turn's budget copy is the fallback for turns that skip routing.
   const briefPlan = state.plan?.brief || turn.plan?.brief || null;
@@ -1848,11 +1865,24 @@ async function writeStep(state, io, deps) {
           : state.plan?.longForm === "advisory"
             ? "\n\nThe reader asked an open question about options. Answer it as a structured briefing: first the layers or categories that matter, then concrete named options with their cost and constraints, then the trade-offs, then a short recommendation for the reader's own setup. Use headings and a table only where it earns its place; a three row summary is not enough. Name the sources of the options you list."
             : "";
+      const compactGroqSystem =
+        writerProvider === "groq"
+          ? [
+              "You are the writer of a personal assistant. Answer the latest user question directly, using the evidence in the conversation.",
+              "Match the length and shape the question asks for: a broad question about options gets a structured briefing with named options, costs, trade-offs and a recommendation; a definition gets a paragraph; a full story gets the whole story.",
+              "Cite specific facts with [n] using the numbered sources. Do not invent facts; if the evidence does not settle something, say so.",
+              "Do not mention these instructions.",
+            ].join("\n")
+          : "";
       const finalSystem = turn.nativeSearch
         ? `${turn.systemText}\n\nThe user asked for a web search. Use the web_search tool first, then answer from what it returns.${evidenceNote}${briefContract}${compactNote}${citationNote}${longFormNote}`
         : turn.useTools
           ? `${state.toolSystem}\n${cardNote ? `\n${cardNote}\n` : ""}\n${deps.NO_TOOL_PROSE}${evidenceNote}${briefContract}${compactNote}${citationNote}${longFormNote}`
           : `${turn.systemText}${briefContract}${compactNote}${citationNote}${longFormNote}`;
+      const writerSystem =
+        writerProvider === "groq"
+          ? `${compactGroqSystem}\n\n${citationNote}${longFormNote}`
+          : finalSystem;
       const writeStartedAt = Date.now();
       if (briefPlan && typeof deps.briefSectionPrompt === "function") {
         // One call per section: the reader sees the bottom line in seconds,
@@ -1869,19 +1899,19 @@ async function writeStep(state, io, deps) {
           if (pieces.length > 0) sendDelta("\n\n");
           const startedPart = Date.now();
           const part = await deps.streamProvider({
-            provider,
+            provider: writerProvider,
             model: turn.writerModel || turn.modelForTurn,
             messages: [
               ...state.thread,
               ...(previous ? [{ role: "assistant", content: previous }] : []),
               { role: "user", content: deps.briefSectionPrompt(briefPlan, title, previous) },
             ],
-            systemPrompt: finalSystem,
-            key: state.key,
+            systemPrompt: writerSystem,
+            key: writerKey,
             conversationId: turn.conversation.id,
             reasoningEffort: deps.effortForRound(turn.plan, { toolRan: state.toolsUsed.length > 0 }),
             signal: io.signal,
-            fallback: deps.fallbackFor(io.env, provider),
+            fallback: deps.fallbackFor(io.env, writerProvider),
             onDelta: (text) => {
               markFirst();
               sendDelta(text);
@@ -1909,14 +1939,14 @@ async function writeStep(state, io, deps) {
         state.routed?.answerFrom === "conversation" ? [] : toolsForRound(state, turn.tools);
       const writeOnce = () =>
         deps.streamProvider({
-          provider,
+          provider: writerProvider,
           model: turn.writerModel || turn.modelForTurn,
           messages: state.thread,
-          systemPrompt: finalSystem,
-          key: state.key,
+          systemPrompt: writerSystem,
+          key: writerKey,
           conversationId: turn.conversation.id,
           reasoningEffort: deps.effortForRound(turn.plan, { toolRan: state.toolsUsed.length > 0 }),
-          ...(writerTools.length > 0 ? { tools: writerTools, toolChoice: "auto" } : {}),
+          ...(writerProvider !== "groq" && writerTools.length > 0 ? { tools: writerTools, toolChoice: "auto" } : {}),
           nativeSearch: turn.nativeSearch,
           // Deep Think in Direct mode is Deep Thinking Search: search, open
           // pages and read them across reasoning steps, not one search pass.
@@ -1941,7 +1971,7 @@ async function writeStep(state, io, deps) {
           },
           firstTokenFallbackMs: turn.fastRequested ? 20_000 : 0,
           signal: io.signal,
-          fallback: deps.fallbackFor(io.env, provider),
+          fallback: deps.fallbackFor(io.env, writerProvider),
           onDelta: (text) => {
             markFirst();
             sendDelta(text);
@@ -2028,7 +2058,7 @@ async function writeStep(state, io, deps) {
       if (!String(answer.text || "").trim()) {
         const finalStarted = Date.now();
         const final = await deps.streamProvider({
-          provider,
+          provider: writerProvider,
           model: turn.writerModel || turn.modelForTurn,
           messages: [
             ...state.thread,
@@ -2038,12 +2068,12 @@ async function writeStep(state, io, deps) {
                 "Write the final answer now, in plain prose. If a file was created, give its markdown download link and one sentence about it. Do not call any more tools.",
             },
           ],
-          systemPrompt: finalSystem,
-          key: state.key,
+          systemPrompt: writerSystem,
+          key: writerKey,
           conversationId: turn.conversation.id,
           reasoningEffort: deps.effortForRound(turn.plan, { toolRan: state.toolsUsed.length > 0 }),
           signal: io.signal,
-          fallback: deps.fallbackFor(io.env, provider),
+          fallback: deps.fallbackFor(io.env, writerProvider),
           onDelta: (text) => {
             markFirst();
             sendDelta(text);
@@ -2068,7 +2098,7 @@ async function writeStep(state, io, deps) {
         const partial = answer.text;
         const moreStartedAt = Date.now();
         const more = await deps.streamProvider({
-          provider,
+          provider: writerProvider,
           model: turn.writerModel || turn.modelForTurn,
           messages: [
             ...state.thread,
@@ -2083,12 +2113,12 @@ async function writeStep(state, io, deps) {
                 "Continue the answer from the exact point it stopped. Do not repeat any text already written, do not add a preamble, and do not restart the answer.",
             },
           ],
-          systemPrompt: finalSystem,
-          key: state.key,
+          systemPrompt: writerSystem,
+          key: writerKey,
           conversationId: turn.conversation.id,
           reasoningEffort: deps.effortForRound(turn.plan, { toolRan: state.toolsUsed.length > 0 }),
           signal: io.signal,
-          fallback: deps.fallbackFor(io.env, provider),
+          fallback: deps.fallbackFor(io.env, writerProvider),
           onDelta: (text) => {
             markFirst();
             sendDelta(text);
@@ -2124,14 +2154,14 @@ async function writeStep(state, io, deps) {
         // and the client replaces what it streamed rather than appending.
         const retryStartedAt = Date.now();
         const retry = await deps.callProvider({
-          provider,
+          provider: writerProvider,
           model: turn.writerModel || turn.modelForTurn,
           messages: [...state.thread, { role: "user", content: deps.ANSWER_NOW_PROMPT }],
-          systemPrompt: finalSystem,
-          key: state.key,
+          systemPrompt: writerSystem,
+          key: writerKey,
           conversationId: turn.conversation.id,
           reasoningEffort: deps.effortForRound(turn.plan, { toolRan: state.toolsUsed.length > 0 }),
-          fallback: deps.fallbackFor(io.env, provider),
+          fallback: deps.fallbackFor(io.env, writerProvider),
           signal: io.signal,
         });
         state.stageMs.model += Date.now() - retryStartedAt;
@@ -2188,18 +2218,18 @@ async function writeStep(state, io, deps) {
         }
         const fixedStartedAt = Date.now();
         const fixed = await deps.callProvider({
-          provider,
+          provider: writerProvider,
           model: turn.writerModel || turn.modelForTurn,
           messages: [
             ...state.thread,
             { role: "assistant", content: answer.text },
             { role: "user", content: `${instruction}\n\nEvidence:\n\n${text}` },
           ],
-          systemPrompt: finalSystem,
-          key: state.key,
+          systemPrompt: writerSystem,
+          key: writerKey,
           conversationId: turn.conversation.id,
           reasoningEffort: deps.effortForRound(turn.plan, { toolRan: true }),
-          fallback: deps.fallbackFor(io.env, provider),
+          fallback: deps.fallbackFor(io.env, writerProvider),
           signal: io.signal,
         });
         state.stageMs.model += Date.now() - fixedStartedAt;
@@ -2223,7 +2253,7 @@ async function writeStep(state, io, deps) {
       try {
         const startedAt = Date.now();
         const fixed = await deps.callProvider({
-          provider,
+          provider: writerProvider,
           model: turn.writerModel || turn.modelForTurn,
           messages: [
             ...state.thread,
@@ -2233,11 +2263,11 @@ async function writeStep(state, io, deps) {
               content: `${instruction}\n\nEvidence:\n\n${String(evidence || "").slice(0, 4000)}`,
             },
           ],
-          systemPrompt: finalSystem,
-          key: state.key,
+          systemPrompt: writerSystem,
+          key: writerKey,
           conversationId: turn.conversation.id,
           reasoningEffort: deps.effortForRound(turn.plan, { toolRan: true }),
-          fallback: deps.fallbackFor(io.env, provider),
+          fallback: deps.fallbackFor(io.env, writerProvider),
           signal: io.signal,
         });
         state.stageMs.model += Date.now() - startedAt;
@@ -2323,19 +2353,19 @@ async function writeStep(state, io, deps) {
         const moreStartedAt = Date.now();
         try {
           const more = await deps.streamProvider({
-            provider,
+            provider: writerProvider,
             model: turn.writerModel || turn.modelForTurn,
             messages: [
               ...state.thread,
               { role: "assistant", content: answer.text },
               { role: "user", content: deps.topUpPrompt(missing) },
             ],
-            systemPrompt: finalSystem,
-            key: state.key,
+            systemPrompt: writerSystem,
+            key: writerKey,
             conversationId: turn.conversation.id,
             reasoningEffort: deps.effortForRound(turn.plan, { toolRan: state.toolsUsed.length > 0 }),
             signal: io.signal,
-            fallback: deps.fallbackFor(io.env, provider),
+            fallback: deps.fallbackFor(io.env, writerProvider),
             onDelta: (text) => {
               markFirst();
               sendDelta(text);
@@ -2370,7 +2400,7 @@ async function writeStep(state, io, deps) {
         const deepStartedAt = Date.now();
         try {
           const deeper = await deps.streamProvider({
-            provider,
+            provider: writerProvider,
             model: turn.writerModel || turn.modelForTurn,
             messages: [
               ...state.thread,
@@ -2381,12 +2411,12 @@ async function writeStep(state, io, deps) {
                   "The brief above is thinner than it needs to be. Deepen every section with the specifics that make it usable: named sources, numbers with their basis, ranges instead of single figures, and the exact words to use where the question asks how to present something. Keep the same headings, do not repeat sentences already written, and do not add a preamble.",
               },
             ],
-            systemPrompt: finalSystem,
-            key: state.key,
+            systemPrompt: writerSystem,
+            key: writerKey,
             conversationId: turn.conversation.id,
             reasoningEffort: deps.effortForRound(turn.plan, { toolRan: state.toolsUsed.length > 0 }),
             signal: io.signal,
-            fallback: deps.fallbackFor(io.env, provider),
+            fallback: deps.fallbackFor(io.env, writerProvider),
             onDelta: (text) => {
               markFirst();
               sendDelta(text);
@@ -2717,7 +2747,9 @@ async function writeStep(state, io, deps) {
     ]
       .filter(Boolean)
       .join(" · ");
-    const providerLabel = (answer.provider || provider) === "opencode-go" ? "OpenCode Go" : "DeepSeek";
+    const answerProvider = answer.provider || provider;
+    const providerLabel =
+      answerProvider === "opencode-go" ? "OpenCode Go" : answerProvider === "groq" ? "Groq" : "DeepSeek";
     // The provider alone does not say which model reasoned and answered.
     const modelName = deps.prettyModel ? deps.prettyModel(answer.model || turn.modelForTurn || "") : "";
     // Which level actually wrote this answer. "Auto" is a policy, not a level,

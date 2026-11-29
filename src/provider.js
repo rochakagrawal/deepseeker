@@ -8,12 +8,53 @@
 
 const GO_BASE = "https://opencode.ai/inference/go/openai/v1";
 const DEEPSEEK_BASE = "https://api.deepseek.com/v1";
+const GROQ_BASE = "https://api.groq.com/openai/v1";
+
+/**
+ * Groq's free tier allows 8,000 tokens per minute for the 120B model, and a
+ * request counts input plus output. Keep the prompt inside that budget and
+ * spend what is left on the answer, instead of a fixed output cap.
+ */
+function fitGroq(messages, systemPrompt) {
+  // Groq's OpenAI-compatible endpoint accepts role and content only. The
+  // engine's thread also carries reasoning_content and tool_call_id, which Groq
+  // rejects; a tool result is folded into a user message.
+  const clone = (messages || []).map((message) =>
+    message.role === "tool"
+      ? { role: "user", content: String(message.content || "") }
+      : { role: message.role, content: message.content },
+  );
+  let system = String(systemPrompt || "");
+  const budgetChars = 6000;
+  const size = () => JSON.stringify(clone).length + system.length;
+  if (size() > budgetChars) {
+    // Evidence can arrive as a tool result or as a pre-run "Evidence gathered"
+    // user message. Trim both; keep the last message, which is the question.
+    const tools = clone
+      .slice(0, -1)
+      .filter((message) => message.role === "tool" || message.role === "user")
+      .sort((a, b) => String(b.content || "").length - String(a.content || "").length);
+    for (const message of tools) {
+      if (size() <= budgetChars) break;
+      const over = size() - budgetChars;
+      const keep = Math.max(400, String(message.content || "").length - over - 200);
+      message.content = `${String(message.content || "").slice(0, keep)}\n[trimmed to fit the free-tier token budget]`;
+    }
+  }
+  if (size() > budgetChars) {
+    const over = size() - budgetChars;
+    system = `${system.slice(0, Math.max(3000, system.length - over - 200))}\n[instructions trimmed to fit]`;
+  }
+  const inputTokens = Math.ceil(size() / 1.3);
+  return { messages: clone, system, inputTokens };
+}
 /** Direct mode: DeepSeek's own Anthropic-compatible Messages endpoint. Web
  * search only exists here — the Chat Completions API cannot search. */
 const DEEPSEEK_ANTHROPIC_BASE = "https://api.deepseek.com/anthropic";
 export const GO_DEFAULT_MODEL = "deepseek-v4.1-flash";
 export const DEEPSEEK_DEFAULT_MODEL = "deepseek-flash";
 export function serverKey(env, provider) {
+  if (provider === "groq") return (env.GROQ_API_KEY || "").trim();
   return provider === "deepseek" ? (env.DEEPSEEK_API_KEY || "").trim() : (env.OPENCODE_API_KEY || "").trim();
 }
 
@@ -57,7 +98,7 @@ function isProviderDown(error) {
  * subscription gateway fails, and with the cheapest model it offers.
  */
 export function fallbackFor(env, provider) {
-  if (provider === "deepseek") return null;
+  if (provider === "deepseek" || provider === "groq") return null;
   const key = serverKey(env, "deepseek");
   return key ? { key, model: DEEPSEEK_DEFAULT_MODEL } : null;
 }
@@ -98,26 +139,52 @@ export async function callProvider(options) {
 }
 
 async function callProviderOnce({ provider, model, messages, systemPrompt, key, conversationId, reasoningEffort, tools, toolChoice, signal }) {
-  const isGo = provider !== "deepseek";
-  const base = isGo ? GO_BASE : DEEPSEEK_BASE;
+  const isGo = provider === "opencode-go";
+  const base = provider === "groq" ? GROQ_BASE : provider === "deepseek" ? DEEPSEEK_BASE : GO_BASE;
   const chosenModel = model || (isGo ? GO_DEFAULT_MODEL : DEEPSEEK_DEFAULT_MODEL);
+  const groq = provider === "groq" ? fitGroq(messages, systemPrompt) : null;
   const payload = {
     model: chosenModel,
-    messages: systemPrompt ? [{ role: "system", content: systemPrompt }, ...messages] : messages,
+    messages: groq
+      ? groq.system
+        ? [{ role: "system", content: groq.system }, ...groq.messages]
+        : groq.messages
+      : systemPrompt
+        ? [{ role: "system", content: systemPrompt }, ...messages]
+        : messages,
     stream: false,
-    ...(reasoningEffort && reasoningEffort !== "default" ? { reasoning_effort: reasoningEffort } : {}),
+    ...(provider === "groq"
+      ? { max_tokens: Math.max(512, Math.min(65536, 8000 - groq.inputTokens - 500)) }
+      : {}),
+    ...(provider !== "groq" && reasoningEffort && reasoningEffort !== "default"
+      ? { reasoning_effort: reasoningEffort }
+      : {}),
     ...(Array.isArray(tools) && tools.length > 0 ? { tools, tool_choice: toolChoice || "auto" } : {}),
   };
   const headers = { "content-type": "application/json", authorization: `Bearer ${key}` };
   // The OpenCode gateway requires the session header the extension also sends.
   if (isGo) headers["x-opencode-session"] = `ses_${conversationId}`;
 
-  const response = await postProvider(`${base}/chat/completions`, {
+  let response = await postProvider(`${base}/chat/completions`, {
     method: "POST",
     headers,
     body: JSON.stringify(payload),
     signal: signal || AbortSignal.timeout(60000),
   });
+  if (provider === "groq" && response.status === 429) {
+    const hint = await response.clone().text().catch(() => "");
+    const after = Number(response.headers.get("retry-after"));
+    const parsed = Number((/try again in ([\d.]+)s/i.exec(hint) || [])[1]);
+    const wait = Math.min(65, Math.max(2, (Number.isFinite(after) && after > 0 ? after : parsed) || 20) + 1);
+    console.log(`groq rate limit; waiting ${wait}s`);
+    await new Promise((resolve) => setTimeout(resolve, wait * 1000));
+    response = await postProvider(`${base}/chat/completions`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
+      signal: signal || AbortSignal.timeout(60000),
+    });
+  }
   const text = await response.text();
   let data = null;
   try {
@@ -516,14 +583,26 @@ async function streamProviderOnce({
   onToolCall,
   signal,
 }) {
-  const isGo = provider !== "deepseek";
-  const base = isGo ? GO_BASE : DEEPSEEK_BASE;
+  const isGo = provider === "opencode-go";
+  const base = provider === "groq" ? GROQ_BASE : provider === "deepseek" ? DEEPSEEK_BASE : GO_BASE;
   const chosenModel = model || (isGo ? GO_DEFAULT_MODEL : DEEPSEEK_DEFAULT_MODEL);
+  const groq = provider === "groq" ? fitGroq(messages, systemPrompt) : null;
   const payload = {
     model: chosenModel,
-    messages: systemPrompt ? [{ role: "system", content: systemPrompt }, ...messages] : messages,
+    messages: groq
+      ? groq.system
+        ? [{ role: "system", content: groq.system }, ...groq.messages]
+        : groq.messages
+      : systemPrompt
+        ? [{ role: "system", content: systemPrompt }, ...messages]
+        : messages,
     stream: true,
-    ...(reasoningEffort && reasoningEffort !== "default" ? { reasoning_effort: reasoningEffort } : {}),
+    ...(provider === "groq"
+      ? { max_tokens: Math.max(512, Math.min(65536, 8000 - groq.inputTokens - 500)) }
+      : {}),
+    ...(provider !== "groq" && reasoningEffort && reasoningEffort !== "default"
+      ? { reasoning_effort: reasoningEffort }
+      : {}),
     // A tool round streams too, so the preamble is visible while the model
     // decides, and an answer produced in that round arrives word by word
     // instead of as one block at the end.
@@ -551,6 +630,15 @@ async function streamProviderOnce({
   let response = await sendOnce();
   for (let attempt = 0; attempt < 2 && !response.ok && TRANSIENT_STATUS.has(response.status); attempt += 1) {
     await new Promise((resolve) => setTimeout(resolve, attempt === 0 ? 400 : 1200));
+    response = await sendOnce();
+  }
+  if (provider === "groq" && response.status === 429) {
+    const hint = await response.clone().text().catch(() => "");
+    const after = Number(response.headers.get("retry-after"));
+    const parsed = Number((/try again in ([\d.]+)s/i.exec(hint) || [])[1]);
+    const wait = Math.min(65, Math.max(2, (Number.isFinite(after) && after > 0 ? after : parsed) || 20) + 1);
+    console.log(`groq rate limit; waiting ${wait}s`);
+    await new Promise((resolve) => setTimeout(resolve, wait * 1000));
     response = await sendOnce();
   }
 

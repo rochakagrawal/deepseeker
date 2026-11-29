@@ -27,5 +27,5 @@ test("the provider refuses the deep tools unless it is the direct native call", 
   assert.match(provider, /call\.nativeSearch === true && call\.provider === "deepseek"/);
   // A Go turn that falls back to DeepSeek does not carry nativeSearch, so it
   // cannot enter the research branch either.
-  assert.match(engine, /fallbackFor\(io\.env, provider\)/);
+  assert.match(engine, /fallbackFor\(io\.env, writerProvider\)/);
 });
