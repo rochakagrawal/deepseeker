@@ -30,7 +30,7 @@ test("the writer is given numbered sources and asked for [n]", () => {
   assert.match(engine, /marker like \[2\]/);
   assert.match(engine, /stripCitationsFromCards\(linkCitations\(answer\.text, state\.sources\)\)/);
   // The footer is numbered so the marker and the list agree.
-  assert.match(engine, /\.map\(\(url, index\) => `\$\{index \+ 1\}\. \$\{url\}`\)/);
+  assert.match(engine, /\.map\(\(url, index\) => `\$\{index \+ 1\}\. \[\$\{url\}\]\(\$\{markdownUrl\(url\)\}\)`\)/);
 });
 
 test("a tool round's preamble is not merged into the answer", () => {

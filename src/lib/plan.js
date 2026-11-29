@@ -304,6 +304,12 @@ export function buildPlan({ intent, routed, question, context = [], images = 0, 
   // A questionnaire is never a brief: its sections are the user's questions,
   // not an argument to build.
   const brief = looksLikeQuestionnaire(question) ? null : briefFor(String(question || ""));
+  // "The full story" is a shape request, not a topic. Compressing a synopsis
+  // into the default short answer is what made a plot summary shallow.
+  const fullStory =
+    /\b(full (?:story|plot|synopsis)|plot synopsis|detailed (?:plot|synopsis|story)|ending explained|spoilers?|what happens in)\b/i.test(
+      String(question || ""),
+    );
   const plan = {
     version: 1,
     intent: intent?.intent || "answer",
@@ -319,7 +325,9 @@ export function buildPlan({ intent, routed, question, context = [], images = 0, 
     presentation,
     evidence,
     brief,
-    prose: proseFor(presentation),
+    prose: fullStory
+      ? { maxWords: 900, structure: ["setup", "turning points", "ending", "what it means"] }
+      : proseFor(presentation),
     audit: routed?.audit || {},
   };
   // A trust check is about evidence, not pictures: a photograph of the sender

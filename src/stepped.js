@@ -295,7 +295,7 @@ function citationNoteFor(state) {
     "FINAL FORMAT RULE, which overrides any habit of pasting URLs: every sentence that states a figure, a date, a quotation or a fact taken from a page must end with a marker like [2].",
     'Example: "GST rose to 9% on 1 January 2024 [2]."',
     "The number is the source's position in this list:",
-    ...sources.slice(0, 12).map((url, index) => `${index + 1}. ${url}`),
+    ...sources.slice(0, 12).map((url, index) => `${index + 1}. ${markdownUrl(url)}`),
     "Write the marker as the number in square brackets. Never put a raw URL in the body, and do not add a Sources section: the app adds the numbered list.",
   ].join("\n");
 }
@@ -357,6 +357,14 @@ export function stripCitationsFromCards(text) {
   );
 }
 
+/** A URL that survives markdown: parentheses would end the destination. */
+export function markdownUrl(url) {
+  return String(url || "")
+    .replace(/\(/g, "%28")
+    .replace(/\)/g, "%29")
+    .replace(/ /g, "%20");
+}
+
 export function linkCitations(text, sources) {
   return String(text || "").replace(
     /\[\[(\d{1,2})\]\]|\[(\d{1,2})\](?!\()/g,
@@ -365,7 +373,7 @@ export function linkCitations(text, sources) {
       const url = (sources || [])[Number(number) - 1];
       // Brackets inside the label so the renderer can tell a citation from an
       // ordinary link, and draw it small and raised.
-      return url ? `[[${number}]](${url})` : match;
+      return url ? `[[${number}]](${markdownUrl(url)})` : match;
     },
   );
 }
@@ -1833,11 +1841,15 @@ async function writeStep(state, io, deps) {
       if (citationNote) {
         pushEvent(state.trace, { kind: "note", note: `citation list: ${state.sources.length} sources` });
       }
+      const longFormNote =
+        (state.plan?.prose?.maxWords || 0) >= 600
+          ? "\n\nThe reader asked for the full story. Write it at length, act by act, with the names that matter, through the ending and what it means. Do not compress it into a summary, and do not invent a plot you have not read: if the title cannot be verified, say so."
+          : "";
       const finalSystem = turn.nativeSearch
-        ? `${turn.systemText}\n\nThe user asked for a web search. Use the web_search tool first, then answer from what it returns.${evidenceNote}${briefContract}${compactNote}${citationNote}`
+        ? `${turn.systemText}\n\nThe user asked for a web search. Use the web_search tool first, then answer from what it returns.${evidenceNote}${briefContract}${compactNote}${citationNote}${longFormNote}`
         : turn.useTools
-          ? `${state.toolSystem}\n${cardNote ? `\n${cardNote}\n` : ""}\n${deps.NO_TOOL_PROSE}${evidenceNote}${briefContract}${compactNote}${citationNote}`
-          : `${turn.systemText}${briefContract}${compactNote}${citationNote}`;
+          ? `${state.toolSystem}\n${cardNote ? `\n${cardNote}\n` : ""}\n${deps.NO_TOOL_PROSE}${evidenceNote}${briefContract}${compactNote}${citationNote}${longFormNote}`
+          : `${turn.systemText}${briefContract}${compactNote}${citationNote}${longFormNote}`;
       const writeStartedAt = Date.now();
       if (briefPlan && typeof deps.briefSectionPrompt === "function") {
         // One call per section: the reader sees the bottom line in seconds,
@@ -2511,7 +2523,7 @@ async function writeStep(state, io, deps) {
       const shown = Math.min(state.sources.length, Math.max(8, ...cited));
       const list = state.sources
         .slice(0, shown)
-        .map((url, index) => `${index + 1}. [${url}](${url})`)
+        .map((url, index) => `${index + 1}. [${url}](${markdownUrl(url)})`)
         .join("\n");
       const block = `\n\nSources:\n${list}`;
       answer.text = `${answer.text}${block}`;

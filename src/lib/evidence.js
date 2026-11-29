@@ -153,6 +153,14 @@ export function classifyEvidence(question, { routed = null, modelMode = "", inte
   }
   // The default is "current": a fast single-page check, not a deep survey.
 
+  // A plot, synopsis or "what happens" about a named work is a claim about a
+  // published thing, not settled knowledge. Without this the writer invented a
+  // plot for a film that does not exist, then retracted it one turn later.
+  const plotted =
+    /\b(plot|synopsis|full story|ending explained|spoilers?|what happens)\b/i.test(text) &&
+    /\b(film|movie|show|series|season|episode|novel|book|anime|documentary|game)\b/i.test(text);
+  if (plotted) mode = "verification";
+
   // The classifier may name a trust or decision question; it may not talk a
   // checkable question back down to settled knowledge. It may not overrule the
   // turn type either: a follow-up or a clarifying question is answered from
