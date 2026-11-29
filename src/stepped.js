@@ -295,7 +295,7 @@ function citationNoteFor(state) {
     "FINAL FORMAT RULE, which overrides any habit of pasting URLs: every sentence that states a figure, a date, a quotation or a fact taken from a page must end with a marker like [2].",
     'Example: "GST rose to 9% on 1 January 2024 [2]."',
     "The number is the source's position in this list:",
-    ...sources.slice(0, 8).map((url, index) => `${index + 1}. ${url}`),
+    ...sources.slice(0, 12).map((url, index) => `${index + 1}. ${url}`),
     "Write the marker as the number in square brackets. Never put a raw URL in the body, and do not add a Sources section: the app adds the numbered list.",
   ].join("\n");
 }
@@ -2503,8 +2503,14 @@ async function writeStep(state, io, deps) {
     // number is; it used to be skipped whenever the body had any link.
     if (state.sources.length > 0 && !/\nSources:\n\d+\. /.test(answer.text)) {
       // Numbered, so an inline [3] points at the same line a reader sees.
+      // The list must cover every number the answer actually cites: capping it
+      // at eight left [9] and [10] in the text with no line to explain them.
+      const cited = [...answer.text.matchAll(/\[\[?(\d{1,2})\]?\]/g)]
+        .map((match) => Number(match[1]))
+        .filter((number) => number > 0);
+      const shown = Math.min(state.sources.length, Math.max(8, ...cited));
       const list = state.sources
-        .slice(0, 8)
+        .slice(0, shown)
         .map((url, index) => `${index + 1}. [${url}](${url})`)
         .join("\n");
       const block = `\n\nSources:\n${list}`;

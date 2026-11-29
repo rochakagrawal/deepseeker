@@ -100,3 +100,12 @@ test("the citation checker parses verdicts and never invents support", async () 
   assert.match(prompt, /The rate is 9%/);
   assert.match(prompt, /supported/);
 });
+
+test("the source list covers every number the answer cites", () => {
+  const engine = readFileSync(new URL("../src/stepped.js", import.meta.url), "utf8");
+  // [9] and [10] used to sit in the text with no matching line, because the
+  // list was capped at eight.
+  assert.match(engine, /const cited = \[\.\.\.answer\.text\.matchAll/);
+  assert.match(engine, /Math\.max\(8, \.\.\.cited\)/);
+  assert.match(engine, /sources\.slice\(0, 12\)/);
+});

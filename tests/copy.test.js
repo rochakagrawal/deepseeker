@@ -52,3 +52,11 @@ test("marking the timing line leaves the data line alone", () => {
   assert.match(marked, /<p><em>Data: ADS-B<\/em><\/p>/);
   assert.equal((marked.match(/no-copy/g) || []).length, 1);
 });
+
+test("the uncertainty caveat is shown but not copied", () => {
+  // It is engine chrome about the evidence, not the answer. Copying it sent
+  // the reader's paste to a third party with a note they did not write.
+  const rich = readFileSync(new URL("../webapp/src/utils/richCopy.ts", import.meta.url), "utf8");
+  assert.match(rich, /The sources \(disagree\|give conflicting\)/);
+  assert.match(rich, /No \(web search\|source\|sources\) \(was run\|could be checked\)/);
+});

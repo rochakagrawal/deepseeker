@@ -24,7 +24,11 @@ export const pasteReady = (clone: Node): Node => {
     if (
       /^Answered in /.test(text) ||
       /^\(?Verification:/.test(text) ||
-      /^(?:Tools|Data|Sources?|References?|Citations?)\s*[:：]/.test(text)
+      /^(?:Tools|Data|Sources?|References?|Citations?)\s*[:：]/.test(text) ||
+      // Engine notes, not the answer: an uncertainty caveat or a "not checked"
+      // line belongs on screen, not in what the reader pastes elsewhere.
+      /^\(?The sources (disagree|give conflicting)/i.test(text) ||
+      /^No (web search|source|sources) (was run|could be checked)/i.test(text)
     ) {
       paragraph.remove()
     }
