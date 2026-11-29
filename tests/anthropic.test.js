@@ -385,10 +385,10 @@ test("direct mode: DeepSeek's own API does the search and the thinking (18 Nov)"
   const provider = readFileSync(new URL("../src/provider.js", import.meta.url), "utf8");
   assert.match(provider, /streamMessagesOnce/);
   assert.match(provider, /"web_search_20250305", name: "web_search", max_uses: 4/);
-  assert.match(
-    provider,
-    /thinking: \{\s*\n\s*type: reasoningEffort && reasoningEffort !== "none" && reasoningEffort !== "auto" \? "enabled" : "disabled",\s*\n\s*\}/,
-  );
+  assert.match(provider, /directMessagesPayload/);
+  assert.match(provider, /deepSearch === true \|\| \(reasoningEffort && reasoningEffort !== "none" && reasoningEffort !== "auto"\)/);
+  // Deep Think in Direct mode is DeepSeek's deep thinking search.
+  assert.match(provider, /deepseek_web_search/);
   assert.match(provider, /web_search_result_location/);
   assert.match(provider, /onSearch\?\.\(lastServerQuery, results\)/);
   assert.match(provider, /call\.nativeSearch === true && call\.provider === "deepseek"/);
@@ -398,7 +398,7 @@ test("direct mode: DeepSeek's own API does the search and the thinking (18 Nov)"
   // round with the search nudge instead of the no-tools instruction.
   assert.match(index, /nativeSearch: turn\.provider === "deepseek" && turn\.forceSearch === true && turn\.fastRequested !== true/);
   assert.match(index, /if \(!turn\.useTools \|\| turn\.nativeSearch\) \{/);
-  assert.match(index, /nativeSearch: turn\.nativeSearch,\s*\n\s*onSearch:/);
+  assert.match(index, /nativeSearch: turn\.nativeSearch,[\s\S]{0,400}onSearch: \(query, results\)/);
   assert.match(index, /onSearch: \(query, results\) =>/);
   assert.match(index, /Use the web_search tool first/);
   assert.doesNotMatch(index, /nativeSearch\s*\n\s*\?\s*`\$\{toolSystem\}/);
@@ -1173,7 +1173,7 @@ test("the reasoning chip maps Auto/Low/High/Max and nothing else (20 Nov)", () =
   assert.doesNotMatch(engine, /writerEffort = wanted/);
   // Direct DeepSeek thinks for every level above Off, not only "medium".
   const provider = readFileSync(new URL("../src/provider.js", import.meta.url), "utf8");
-  assert.match(provider, /reasoningEffort !== "none" && reasoningEffort !== "auto" \? "enabled" : "disabled"/);
+  assert.match(provider, /reasoningEffort !== "none" && reasoningEffort !== "auto"\)/);
   // The client sends the position it is showing.
   const store = readFileSync(new URL("../webapp/src/services/chat/store.ts", import.meta.url), "utf8");
   assert.match(store, /reasoning_mode: initial\.reasoningMode/);

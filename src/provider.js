@@ -196,6 +196,7 @@ export async function streamProvider(options) {
       try {
         const result = await streamMessagesOnce({
           ...call,
+          deepSearch: call.deepSearch === true,
           onDelta: (chunk) => {
             markStarted();
             call.onDelta(chunk);
@@ -312,7 +313,29 @@ export async function streamProvider(options) {
  * no Tavily, no tool round trips. The thread arrives in the engine's OpenAI-ish
  * shape and is converted here, so the caller keeps its existing contract.
  */
-async function streamMessagesOnce({ model, messages, systemPrompt, key, reasoningEffort, onDelta, onReasoning, onSearch, signal }) {
+/**
+ * The direct Messages payload. Deep Think means Deep Thinking Search: the new
+ * web tools with thinking enabled, where the model searches, opens pages and
+ * reads them across reasoning steps. Without it, the cheaper single-pass
+ * search tool stays, so a plain Direct turn does not pay for research.
+ */
+export function directMessagesPayload({ model, messages, systemPrompt, reasoningEffort, deepSearch }) {
+  const thinkingOn =
+    deepSearch === true || (reasoningEffort && reasoningEffort !== "none" && reasoningEffort !== "auto");
+  return {
+    model: model || DEEPSEEK_DEFAULT_MODEL,
+    max_tokens: 8192,
+    ...(systemPrompt ? { system: systemPrompt } : {}),
+    messages,
+    thinking: { type: thinkingOn ? "enabled" : "disabled" },
+    tools: deepSearch
+      ? [{ type: "deepseek_web_search" }, { type: "deepseek_read_url" }]
+      : [{ type: "web_search_20250305", name: "web_search", max_uses: 4 }],
+    stream: true,
+  };
+}
+
+async function streamMessagesOnce({ model, messages, systemPrompt, key, reasoningEffort, deepSearch, onDelta, onReasoning, onSearch, signal }) {
   const converted = [];
   for (const message of messages || []) {
     if (message.role === "system") continue;
@@ -351,21 +374,14 @@ async function streamMessagesOnce({ model, messages, systemPrompt, key, reasonin
     converted.push({ role: message.role === "assistant" ? "assistant" : "user", content: String(message.content || "") });
   }
 
-  const payload = {
-    model: model || DEEPSEEK_DEFAULT_MODEL,
-    max_tokens: 8192,
-    ...(systemPrompt ? { system: systemPrompt } : {}),
+  const payload = directMessagesPayload({
+    model,
     messages: converted,
-    // Deep Seek's Anthropic-compatible API exposes a binary thinking switch,
-    // not a graded effort: any level above "none" means think, and "none" or
-    // "auto" (decided per round) means answer directly. The graded levels ride
-    // on the OpenCode path, which accepts reasoning_effort.
-    thinking: {
-      type: reasoningEffort && reasoningEffort !== "none" && reasoningEffort !== "auto" ? "enabled" : "disabled",
-    },
-    tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 4 }],
-    stream: true,
-  };
+    systemPrompt,
+    reasoningEffort,
+    deepSearch,
+  });
+
 
   const response = await fetch(`${DEEPSEEK_ANTHROPIC_BASE}/v1/messages`, {
     method: "POST",
@@ -400,12 +416,20 @@ async function streamMessagesOnce({ model, messages, systemPrompt, key, reasonin
         const block = event.content_block || {};
         openBlocks.set(event.index, block.type);
         if (block.type === "server_tool_use") {
-          lastServerQuery = String(block.input?.query || "");
+          // Plain search sends one query; deep search sends an action per step.
+          lastServerQuery = String(
+            block.input?.query || (Array.isArray(block.input?.queries) ? block.input.queries[0] : "") || "",
+          );
         }
         if (block.type === "web_search_tool_result") {
           const results = (block.content || [])
-            .filter((entry) => entry?.type === "web_search_result_location")
-            .map((entry) => ({ title: entry.title || "", url: entry.url || "", snippet: (entry.cited_text || "").slice(0, 300) }));
+            .filter((entry) => entry?.type === "web_search_result_location" || entry?.url)
+            .map((entry) => ({
+              title: entry.title || entry.site_name || "",
+              url: entry.url || "",
+              snippet: String(entry.cited_text || entry.snippet || "").slice(0, 300),
+            }))
+            .filter((entry) => entry.url);
           if (results.length > 0) {
             searches.push(results);
             onSearch?.(lastServerQuery, results);

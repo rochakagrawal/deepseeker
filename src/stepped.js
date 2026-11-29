@@ -1918,6 +1918,10 @@ async function writeStep(state, io, deps) {
           reasoningEffort: deps.effortForRound(turn.plan, { toolRan: state.toolsUsed.length > 0 }),
           ...(writerTools.length > 0 ? { tools: writerTools, toolChoice: "auto" } : {}),
           nativeSearch: turn.nativeSearch,
+          // Deep Think in Direct mode is Deep Thinking Search: search, open
+          // pages and read them across reasoning steps, not one search pass.
+          deepSearch:
+            turn.nativeSearch === true && (turn.reasoningMode === "high" || turn.reasoningMode === "max"),
           onSearch: (query, results) => {
             const content = results
               .map((entry, index) => `${index + 1}. ${entry.title || entry.url}\n${entry.url}\n${entry.snippet}`)
