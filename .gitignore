@@ -3,10 +3,10 @@
 *.log
 
 # Dependencies and build output
-node_modules/
+node_modules
 dist-app/
 webapp/dist/
-webapp/node_modules/
+webapp/node_modules
 desktop/build/
 
 # Cloudflare state
