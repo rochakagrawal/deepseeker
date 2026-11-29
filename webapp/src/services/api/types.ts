@@ -194,6 +194,8 @@ export type CreateMessageRequest = {
   writer_model?: string
   /** DeepSeeker：检索/工具轮次使用的模型。空字符串表示服务商默认模型 */
   research_model?: string
+  /** DeepSeeker：设置中选择的地区名（如 Singapore），用于本地检索 */
+  region?: string
   /** DeepSeeker：插件组开关（Gmail / 日历 / 联网 / 代码 / 图像），由设置面板控制 */
   tool_groups?: {
     gmail?: boolean

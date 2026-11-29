@@ -566,6 +566,8 @@ export async function anthropicMessages(request, env, owner, ctx, h) {
     // The model for tool rounds (search, read, follow-ups). Routing stays on
     // the free classifier; this is the model that decides and reads.
     researchModel: typeof body.research_model === "string" ? body.research_model.slice(0, 60) : "",
+    // The region chosen in Settings. Empty when the client has not set one.
+    region: typeof body.region === "string" ? body.region.slice(0, 60) : "",
     // 客户端带上同一 request_id 时沿用它：iOS 切后台杀掉连接后，带着同键
     // 重连拿到的是同一轮的续播/回放，而不是再跑一遍。
     requestId:

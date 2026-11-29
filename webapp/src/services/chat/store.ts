@@ -20,6 +20,7 @@ import {
   prepareDraftMessage,
 } from './drafts.js'
 import { createLatestReminder } from './latestReminder.js'
+import { getRegionName } from '../location.js'
 import {
   applyEvent,
   canContinueReply,
@@ -1153,6 +1154,10 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
         }
         let frameId: number | null = null
         let lastSaved = 0
+        const settingsNow = useSettings.getState()
+        const regionName = settingsNow.location
+          ? getRegionName(settingsNow.location.region, settingsNow.locale)
+          : ''
         const events = streamMessage(
           useSettings.getState().apiKey ?? '',
           {
@@ -1165,6 +1170,10 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
             // and omitting it let the conversation's previous model win.
             writer_model: initial.writerModel ?? '',
             research_model: initial.researchModel ?? '',
+            // The region chosen in Settings. The server uses it in the prompt
+            // and in local search queries; without it the app had no idea
+            // which country "what's on at the gardens" meant.
+            ...(regionName ? { region: regionName } : {}),
             ...(initial.deepThink ? { deep_think: true } : {}),
             ...(initial.fast ? { fast_mode: true } : {}),
             ...(initial.reference ? { reference_history: true } : {}),

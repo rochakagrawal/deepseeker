@@ -1234,7 +1234,7 @@ async function researchKey(query, pages, deep, queries = []) {
  * Failure is silent: no key, a slow model, unparseable output — the caller
  * keeps its own query and nothing changes.
  */
-export async function expandQueries(env, question) {
+export async function expandQueries(env, question, region = "") {
   const key = String(env?.GROQ_API_KEY || "").trim();
   const text = String(question || "").trim().slice(0, 400);
   if (!key || !text) return [];
@@ -1242,9 +1242,14 @@ export async function expandQueries(env, question) {
     "Write two short web-search queries that would help answer the question below from different angles.",
     "Each query is 3-8 words, one per line, no numbering, no quotes, no explanations.",
     "Use the nouns a source would use, not the question's phrasing.",
+    region
+      ? `The user is in ${region}. If the question is about a local event, venue or service, include ${region} in the queries; do not add it to a question about another country or a global topic.`
+      : "",
     "",
     `Question: ${text}`,
-  ].join("\n");
+  ]
+    .filter(Boolean)
+    .join("\n");
   try {
     const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST",
@@ -1355,7 +1360,12 @@ async function runResearch(env, args, provider, options = {}) {
   const query = cleanSearchQuery(args?.query) || String(args?.query || "").trim().slice(0, 300);
   if (!query) throw new Error("A query is needed.");
   const focus = String(args?.focus || "").trim().slice(0, 160);
-  const goal = String(args?.objective || "").trim().slice(0, 300) || `${query} ${focus}`.trim();
+  // The region the user chose. It biases the search objective and the query
+  // rewrites toward local pages; it is not a filter on other countries.
+  const region = String(args?.region || "").trim().slice(0, 60);
+  const goal =
+    String(args?.objective || "").trim().slice(0, 300) ||
+    `${query} ${focus} ${region}`.trim();
 
   // Five, not three: a survey or a comparison often needs a fourth or fifth
   // source, and the model can only ask for what the tool will fetch.
@@ -1400,7 +1410,7 @@ async function runResearch(env, args, provider, options = {}) {
   // actually answered it (a cave's construction method, for instance).
   // Literal question plus up to two rewritten angles. With no expansion (no
   // key, a failed call) it falls back to a plain variant so nothing regresses.
-  const expanded = await expandQueries(env, `${query} ${focus}`.trim());
+  const expanded = await expandQueries(env, `${query} ${focus}`.trim(), region);
   // Each side of a named comparison gets its own search before any generic
   // expansion: "X and Y" is two questions wearing one sentence.
   const sides = comparisonQueries(query);

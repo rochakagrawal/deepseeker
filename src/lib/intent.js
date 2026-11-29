@@ -156,7 +156,7 @@ const excerpt = (question) => {
   return `${text.slice(0, 300)}\n…\n${text.slice(-400)}`;
 };
 
-export function intentPrompt(question, recent = "") {
+export function intentPrompt(question, recent = "", region = "") {
   return [
     "Classify one user message. Do not choose a tool and do not answer it; describe what it needs.",
     `Return JSON only, in this shape: ${INTENT_SCHEMA}`,
@@ -179,6 +179,9 @@ export function intentPrompt(question, recent = "") {
     "- A request to produce a document or a picture is action, false, document or image.",
     "- The current message decides. The conversation only fills a missing reference, such as 'what about tomorrow' after a flight.",
     "- answer_from: conversation when the answer is in this conversation, the user's saved profile or notes, or their own words (recall, summarise, talking points, what did I say, prepare for my meeting, who am I). This holds even when those notes mention places, companies or people. web when it needs facts from outside. both only when it needs the conversation and an external fact.",
+    region
+      ? `- The user's selected region is ${region}. For a local question (an event, a venue, "near me", what is on this week), include that place in queries. Do not add it to a question about another country or a global topic.`
+      : "",
     "- If it is genuinely unclear, intent clarify, false, none.",
     "",
     recent ? `Recent conversation:\n${recent}` : "",

@@ -150,10 +150,10 @@ export function photoQuery({ question = "", intent = null, context = [] } = {}) 
 }
 
 /** The steps the engine runs before the writer is asked to answer. */
-const stepsFor = ({ routed, presentation, question, evidence, intent, context = [] }) => {
+const stepsFor = ({ routed, presentation, question, evidence, intent, context = [], region = "" }) => {
   const steps = [];
   if (routed?.tool && routed.tool !== "none") {
-    const args = { ...(routed.args || {}) };
+    const args = { ...(routed.args || {}), ...(region ? { region } : {}) };
     // The classifier's decomposition of a multi-part question: one search per
     // part. It only shapes the routed research call; it does not create one.
     if (
@@ -227,7 +227,7 @@ const proseFor = (presentation) => {
  * Build the plan. `decide()` remains the policy authority; this shapes its
  * answer into the contract the engine and renderer read.
  */
-export function buildPlan({ intent, routed, question, context = [], images = 0 } = {}) {
+export function buildPlan({ intent, routed, question, context = [], images = 0, region = "" } = {}) {
   // The intent travels too: "is this positively about this conversation or
   // settled knowledge?" is a judgement only the classifier can make.
   const evidence = classifyEvidence(question, { routed, modelMode: intent?.evidence, intent });
@@ -299,7 +299,7 @@ export function buildPlan({ intent, routed, question, context = [], images = 0 }
   // the question. A web-shaped question used to remove Gmail here, which turned
   // "which invitation do you mean?" — a follow-up about mail just read — into a
   // web search. An unused tool costs nothing; a missing one costs the answer.
-  const steps = stepsFor({ routed, presentation, question, evidence, intent, context });
+  const steps = stepsFor({ routed, presentation, question, evidence, intent, context, region });
   // A multi-part decision gets a sectioned brief instead of a compact answer.
   // A questionnaire is never a brief: its sections are the user's questions,
   // not an argument to build.

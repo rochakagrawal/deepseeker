@@ -1355,6 +1355,11 @@ async function prepareTurn(request, env, owner = "") {
   const reasoningMode = deepThinkOn
     ? cleanReasoningMode(body.reasoningMode) || "high"
     : "auto";
+  // The region chosen in Settings (a country name such as Singapore). It does
+  // not filter the web, but it tells the model and the query planner where the
+  // user is, which is the difference between "what's on at the gardens" and a
+  // search that returns UK and NZ pages.
+  const userRegion = typeof body.region === "string" ? body.region.trim().slice(0, 60) : "";
   // Set by the bridge when a file came through that could not be read. The
   // model must not fill a document from it, and the tool layer enforces that.
   const unreadableAttachment = body.unreadableAttachment === true;
@@ -1549,6 +1554,7 @@ async function prepareTurn(request, env, owner = "") {
     compacted.summary ? `Earlier in this conversation (summary):\n${compacted.summary}` : "",
     SECURITY_NOTE,
     dateLine(),
+    userRegion ? `The user's selected region is ${userRegion}.` : "",
     locationLine,
     memory.text,
     memory.text ? MEMORY_PRIVACY_NOTE : "",
@@ -1685,7 +1691,7 @@ async function prepareTurn(request, env, owner = "") {
     }
   }
 
-  return { body, provider, key, groups, tools, useTools, webProvider, toolChoice, generatedImageUrl, imageGenError, conversation, reasoningEffort, effortForTurn, systemText, context, modelForTurn, writerModel, researchModel, question, questionContent, visionUsed, resolved, memory, reference, fastRequested, deepResearch, forceSearch, unreadableAttachment: attachmentUnreadable, plan, reasoningMode };
+  return { body, provider, key, groups, tools, useTools, webProvider, toolChoice, generatedImageUrl, imageGenError, conversation, reasoningEffort, effortForTurn, systemText, context, modelForTurn, writerModel, researchModel, question, questionContent, visionUsed, resolved, memory, reference, fastRequested, deepResearch, forceSearch, unreadableAttachment: attachmentUnreadable, plan, reasoningMode, region: userRegion };
 }
 
 async function chat(request, env, owner = "") {
@@ -2584,6 +2590,7 @@ async function routeQuestion(env, question, context = [], options = {}) {
     budget -= Math.min(text.length, budget);
   }
   const recent = parts.join("\n");
+  const region = typeof options.region === "string" ? options.region.trim().slice(0, 60) : "";
 
   // The classifier answers first. The heuristics used to run first and the
   // model was only consulted when they found nothing, which made vocabulary
@@ -2595,7 +2602,7 @@ async function routeQuestion(env, question, context = [], options = {}) {
   // prompt change invisible for a day, and the classifier is a free call that
   // takes ~350 ms when it is healthy.
   const classified = await Promise.race([
-    classifyWithModel(env, intentPrompt(question, recent)),
+    classifyWithModel(env, intentPrompt(question, recent, region)),
     new Promise((resolve) => setTimeout(() => resolve(null), 4000)),
   ]);
   const chosen = chooseIntent({ classified, question });
@@ -2612,7 +2619,14 @@ async function routeQuestion(env, question, context = [], options = {}) {
   // scattered fields of `routed`.
   // How many pictures the user attached. The plan needs it: an attached image
   // is the subject, not a request to go and fetch photographs of the words.
-  const plan = buildPlan({ intent, routed, question, context, images: Number(options.images) || 0 });
+  const plan = buildPlan({
+    intent,
+    routed,
+    question,
+    context,
+    images: Number(options.images) || 0,
+    region,
+  });
   return { ...routed, model, audit, plan };
 }
 
