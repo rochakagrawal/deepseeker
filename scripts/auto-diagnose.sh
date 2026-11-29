@@ -127,7 +127,8 @@ for row in rows:
     except Exception:
         continue
     turns += 1
-    turn = (row.get("turn_id") or "")[:8]
+    # The full id: ./trace.sh needs the whole thing, and a prefix failed it.
+    turn = row.get("turn_id") or ""
     question = (row.get("question") or "").replace("\n", " ")[:90]
     outcome = trace.get("outcome") or {}
     plan = trace.get("plan") or {}
