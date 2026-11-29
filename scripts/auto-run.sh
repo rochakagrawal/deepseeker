@@ -39,7 +39,8 @@ echo "$(date '+%F %T') detection exit $status"
 
 if [ "$status" -eq 2 ]; then
   echo "$(date '+%F %T') findings; starting the fixer"
-  opencode run --agent general "$(cat scripts/auto-fix-prompt.txt)"
+  # --auto approves the shell/git steps a headless run cannot ask about.
+  opencode run --auto --agent general "$(cat scripts/auto-fix-prompt.txt)"
   echo "$(date '+%F %T') fixer exit $?"
 fi
 
