@@ -756,6 +756,11 @@
 .diagSummary {
   font-size: 13px;
   opacity: 0.9;
+  /* A run's summary can be a page of reasoning; show the gist, not the essay. */
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 .diagList {
   display: flex;
@@ -791,4 +796,19 @@
 }
 .diagSevLow {
   color: #1c7ed6;
+}
+
+/* Model pickers get the full width under the label: five options do not fit
+   beside a paragraph, and the text used to collapse to one character per line. */
+.modelRow {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+.modelRow .text {
+  padding-right: 0;
+}
+.modelRow .writerModels {
+  max-width: none;
+  justify-content: flex-start;
 }

@@ -33,6 +33,7 @@ declare const styles: {
   readonly "importConfirmText": string;
   readonly "deleteConfirm": string;
   readonly "deleteActions": string;
+  readonly "modelRow": string;
   readonly "diag": string;
   readonly "diagHead": string;
   readonly "diagRun": string;

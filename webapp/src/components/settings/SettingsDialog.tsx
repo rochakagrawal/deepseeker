@@ -22,6 +22,7 @@ import {
   IconLightOutline16,
   IconSettingsOutline16,
   IconUploadOutline14,
+  IconRefreshOutline16,
 } from '../base/icons.js'
 import {
   BackupError,
@@ -83,6 +84,7 @@ const sections: { value: SettingsSection; label: TranslationKey; icon: ReactNode
     label: 'settingDialogAsideGeneralOptionLabel',
     icon: <IconSettingsOutline16 />,
   },
+  { value: 'diagnostics', label: 'autoDiagnostics', icon: <IconRefreshOutline16 /> },
   { value: 'data', label: 'settingDialogAsideDataOptionLabel', icon: <IconDataOutline16 /> },
 ]
 
@@ -127,9 +129,10 @@ const SettingsContent = () => {
           ))}
         </div>
         <div role="tabpanel" className={styles.content}>
-          {section === 'general' ? (
+          {section === 'diagnostics' ? (
+            <AutoDiagnostics />
+          ) : section === 'general' ? (
             <>
-              <AutoDiagnostics />
               <ThemeSetting />
               <ReadScaleSetting />
               <LocaleSetting />
@@ -555,6 +558,7 @@ const WriterSetting = () => {
   const writerModel = useSettings((state) => state.writerModel)
   return (
     <SettingCell
+      className={styles.modelRow}
       label={t('writerModelTitle')}
       status={null}
       description={t('writerModelHint')}
@@ -689,6 +693,7 @@ const ResearchSetting = () => {
   const researchModel = useSettings((state) => state.researchModel)
   return (
     <SettingCell
+      className={styles.modelRow}
       label={t('researchModelTitle')}
       status={null}
       description={t('researchModelHint')}
