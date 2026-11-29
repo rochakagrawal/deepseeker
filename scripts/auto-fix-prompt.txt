@@ -1,0 +1,19 @@
+AUTO DIAGNOSTICS FIX RUN.
+
+You are in /Users/rochakandshagun/Vibe/deepseeker-auto, a dedicated git worktree on branch auto-diagnostics. Never edit the interactive checkout at /Users/rochakandshagun/Vibe/deepseeker-sync.
+
+The detection step has just written diagnostics/latest.json and posted the findings. Read that file.
+
+Pick at most ONE high or medium finding that looks like a code defect rather than normal cost. Reproduce it with ./trace.sh <turn>. Do not chase low-severity findings.
+
+If it is a real defect:
+- Make the smallest structural fix. Do not add keyword lists or prompt phrases to a router to hide a symptom.
+- Run ./check.sh. If it fails, revert your change and close the run as issues with a summary saying it needs a human.
+- If it passes: ./deploy.sh, then ./scripts/publish.sh "<what changed>".
+- Close the run:
+  ./scripts/auto-diagnose.sh --reuse --status fixed --summary "<what changed and why>" --fix "commit <short sha>: <what it fixed>"
+
+If nothing is safely fixable:
+  ./scripts/auto-diagnose.sh --reuse --status issues --summary "<why it needs a human>"
+
+Hard rules: never touch .github/workflows, secrets, migrations or wrangler.jsonc; never force push; never switch branches; never delete data. A failed deploy or push is reported, not worked around. If the same finding was already fixed in the last 24 hours, report it instead of fixing it again.
