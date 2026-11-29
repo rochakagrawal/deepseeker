@@ -370,6 +370,36 @@ export function linkCitations(text, sources) {
   );
 }
 
+/**
+ * A contradicted claim, quoted back to the reader.
+ *
+ * The caveat used to slice the claim at 80 characters, mid-word, so a reader
+ * saw "…post retirement age withdrawal t." Cut on a space and mark the cut:
+ * a fragment that looks like a fragment is honest, a fragment that looks like
+ * a sentence is not.
+ */
+export function claimLabel(claim, limit = 100) {
+  const flat = String(claim || "").replace(/\s+/g, " ").trim();
+  if (flat.length <= limit) return flat;
+  const cut = flat.slice(0, limit);
+  const space = cut.lastIndexOf(" ");
+  const head = (space > limit * 0.5 ? cut.slice(0, space) : cut).replace(/[\s,;:.]+$/, "");
+  return `${head}…`;
+}
+
+/**
+ * The numbered source list is chrome the answer must keep, even when the
+ * body is rewritten. It is written here as `1. [url](url)` and by the writer as
+ * `- url`; matching only the bullet form meant a correction silently dropped
+ * the list it was told to preserve.
+ */
+export function splitSourcesBlock(text) {
+  const value = String(text || "");
+  const match = /\n\nSources:\n((?:(?:- |\d+\. ).*\n?)+)$/.exec(value);
+  if (!match) return { body: value, sources: "" };
+  return { body: value.slice(0, match.index), sources: match[0] };
+}
+
 function addSources(state, text, limit = 8) {
   for (const url of String(text || "").match(/https?:\/\/[^\s)"']+/g) || []) {
     const clean = url.replace(/[.,;]+$/, "");
@@ -2539,13 +2569,11 @@ async function writeStep(state, io, deps) {
         if (contradicted.length > 0) {
           const labels = contradicted
             .slice(0, 2)
-            .map((entry) => entry.claim.replace(/\s+/g, " ").slice(0, 80))
+            .map((entry) => claimLabel(entry.claim))
             .join("; ");
           // One correction where a rewrite cannot lose structure: plain text,
           // no brief, and the sources list put back afterwards.
-          const sourcesMatch = answer.text.match(/\n\nSources:\n(?:- .*\n?)+$/);
-          const sourcesBlock = sourcesMatch ? sourcesMatch[0] : "";
-          const body = sourcesBlock ? answer.text.slice(0, -sourcesBlock.length) : answer.text;
+          const { body, sources: sourcesBlock } = splitSourcesBlock(answer.text);
           const correctable =
             state.plan.presentation?.kind === "text" && !briefPlan && !state.correctedForClaims;
           let revised = "";
@@ -2553,7 +2581,7 @@ async function writeStep(state, io, deps) {
             state.correctedForClaims = true;
             revised = await reviseAnswer({
               body,
-              instruction: `The evidence contradicts these claims in your answer: ${labels}. Rewrite the answer using only the evidence. Correct or remove those claims, keep everything else that is supported, and do not add new claims or a Sources list.`,
+              instruction: `The evidence contradicts these claims in your answer: ${labels} — rewrite the answer using only the evidence. Correct or remove those claims, keep everything else that is supported, and do not add new claims or a Sources list.`,
               evidence: state.evidenceText,
             });
           }
@@ -2562,7 +2590,11 @@ async function writeStep(state, io, deps) {
             answer.text = /\n\nSources:\n/.test(revised) ? revised : `${revised}${sourcesBlock}`;
             state.contradictionCorrected = true;
           } else {
-            answer.text += `\n\n_(The sources disagree on this: ${labels}. Treat it as unsettled.)_`;
+            // Say which path was taken. Without this the trace shows a
+            // contradiction and no outcome, so a failed correction and a
+            // skipped one are indistinguishable.
+            pushEvent(state.trace, { kind: "note", note: "contradicted claims were noted, not corrected" });
+            answer.text += `\n\n_(The sources disagree on this: ${labels} — treat it as unsettled.)_`;
             state.contradictionNoted = true;
           }
           io.send({ type: "reset" });
