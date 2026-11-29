@@ -3950,6 +3950,56 @@ export default {
       return json({ ok: true });
     }
 
+    // DeepSeek's Deep Thinking Search (the "research" mode): thinking enabled
+    // with the new web tools, where the model searches, opens pages and reads
+    // them across reasoning steps before answering. The direct chat path uses
+    // the older web_search tool with thinking off, which is plain search.
+    if (url.pathname === "/v1/debug/deepseek-research" && request.method === "GET") {
+      if (!who.admin) return json({ error: "owner only" }, 403);
+      const question = url.searchParams.get("q") || "";
+      const key = serverKey(env, "deepseek");
+      if (!question) return json({ error: "q is required" }, 400);
+      if (!key) return json({ error: "no DEEPSEEK_API_KEY" }, 400);
+      try {
+        const response = await fetch("https://api.deepseek.com/anthropic/v1/messages", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-api-key": key,
+            "anthropic-version": "2023-06-01",
+          },
+          body: JSON.stringify({
+            model: defaultModel(env, "deepseek"),
+            max_tokens: 8192,
+            thinking: { type: "enabled" },
+            messages: [{ role: "user", content: [{ type: "text", text: question }] }],
+            tools: [{ type: "deepseek_web_search" }, { type: "deepseek_read_url" }],
+          }),
+          signal: AbortSignal.timeout(300000),
+        });
+        const body = await response.json().catch(() => null);
+        if (!response.ok) {
+          return json({ error: body?.error?.message || `DeepSeek ${response.status}` }, 502);
+        }
+        const blocks = Array.isArray(body?.content) ? body.content : [];
+        const text = blocks
+          .filter((block) => block?.type === "text")
+          .map((block) => String(block.text || ""))
+          .join("");
+        const toolCalls = blocks.filter((block) => /tool_use|server_tool_use|web_search/.test(String(block?.type || ""))).length;
+        return json({
+          model: defaultModel(env, "deepseek"),
+          words: text.split(/\s+/).filter(Boolean).length,
+          chars: text.length,
+          toolCalls,
+          usage: body?.usage || null,
+          text,
+        });
+      } catch (error) {
+        return json({ error: error instanceof Error ? error.message : String(error) }, 502);
+      }
+    }
+
     // Compare a frontier writer against the in-app one on the same evidence.
     // Owner-only: it spends a Gemini call and a research packet.
     if (url.pathname === "/v1/debug/write" && request.method === "GET") {
