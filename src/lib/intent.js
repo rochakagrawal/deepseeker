@@ -161,6 +161,7 @@ export function intentPrompt(question, recent = "", region = "") {
     "Classify one user message. Do not choose a tool and do not answer it; describe what it needs.",
     `Return JSON only, in this shape: ${INTENT_SCHEMA}`,
     "",
+    `Current date: ${new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Singapore" }).format(new Date())} (Singapore).`,
     "Rules:",
     "- A pasted questionnaire, survey or form with numbered questions is intent form, requires_external_data false, proposed none.",
     "- Definitions, explanations, code, arithmetic, translations, opinions and settled facts are answer, false, none.",

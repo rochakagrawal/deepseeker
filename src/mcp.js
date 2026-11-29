@@ -1363,9 +1363,11 @@ async function runResearch(env, args, provider, options = {}) {
   // The region the user chose. It biases the search objective and the query
   // rewrites toward local pages; it is not a filter on other countries.
   const region = String(args?.region || "").trim().slice(0, 60);
-  const goal =
-    String(args?.objective || "").trim().slice(0, 300) ||
-    `${query} ${focus} ${region}`.trim();
+  // The region is a hint for a local question, not a tax on every search.
+  // Appending it here made "what time is the Lord Mayor's Show in London"
+  // carry Singapore into the objective. The rewrite prompt decides, with the
+  // question and the region in front of it.
+  const goal = String(args?.objective || "").trim().slice(0, 300) || `${query} ${focus}`.trim();
 
   // Five, not three: a survey or a comparison often needs a fourth or fifth
   // source, and the model can only ask for what the tool will fetch.
