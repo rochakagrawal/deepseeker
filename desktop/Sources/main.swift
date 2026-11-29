@@ -651,21 +651,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         }
     }
 
+    /// A compact window is not the "normal" frame.
+    ///
+    /// Turning float off now leaves the panel small, and every resize or move
+    /// in that state used to overwrite the remembered large frame. Restore
+    /// Window Size then restored the small frame — which looked broken.
     private func saveNormalFrame() {
         guard panel != nil, !floatOnTop else { return }
+        // Below the desktop breakpoint the app is in its phone layout: a
+        // drawer, not the left sidebar. That is not the frame to remember.
+        guard panel.frame.width >= 768 else { return }
         savedNormalFrame = panel.frame
     }
 
-    /// First launch only: the original default. After that the saved frame wins.
+    /// The default: a desktop-sized window, centred, so the sidebar has room.
+    ///
+    /// It used to be 720 wide and parked in the top-right corner. 720 is below
+    /// the app's 768 breakpoint, so the "large" window came back in its phone
+    /// layout with a drawer instead of the sidebar.
     private func applyDefaultFrame() {
         guard panel != nil, let screen = panel.screen ?? NSScreen.main else { return }
         let visible = screen.visibleFrame
-        let width = min(720, visible.width * 0.92)
-        let height = min(680, visible.height * 0.92)
+        let width = min(max(visible.width * 0.78, 960), 1180)
+        let height = min(max(visible.height * 0.78, 640), 780)
         panel.setFrame(
             NSRect(
-                x: visible.maxX - width - 48,
-                y: visible.maxY - height - 70,
+                x: visible.midX - width / 2,
+                y: visible.midY - height / 2,
                 width: width,
                 height: height
             ),
@@ -675,7 +687,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 
     private func restoreNormalFrame() {
         guard panel != nil else { return }
-        if let frame = savedNormalFrame {
+        // A remembered frame only counts if it can show the desktop layout and
+        // is still on a screen. Otherwise the default is the honest answer.
+        let visible = (panel.screen ?? NSScreen.main)?.visibleFrame ?? .zero
+        if let frame = savedNormalFrame, frame.width >= 768, visible.intersects(frame) {
             panel.setFrame(frame, display: true)
         } else {
             applyDefaultFrame()

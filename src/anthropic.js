@@ -759,6 +759,19 @@ export function translateStream(source, requestId, from = 0) {
       // The socket died before done/error: end politely so their client
       // reports "interrupted" only when nothing at all arrived.
       if (!state.started) {
+        // A resume that receives nothing is a finished turn. The phone already
+        // has the answer on screen; calling it a failure appended "The answer
+        // failed" under a complete reply whenever the connection dropped just
+        // as the turn ended.
+        if (from > 0) {
+          controller.enqueue(
+            encoder.encode(
+              `event: message_stop\ndata: ${JSON.stringify({ type: "message_stop" })}\n\n`,
+            ),
+          );
+          state.stopped = true;
+          return;
+        }
         controller.enqueue(
           encoder.encode(
             `event: error\ndata: ${JSON.stringify({
