@@ -40,8 +40,8 @@ export function sourceOfTools(toolsUsed = []) {
   return "";
 }
 
-const NOTE_DIGEST_CHARS = 320;
-const NOTE_DIGEST_TOTAL = 1100;
+const NOTE_DIGEST_CHARS = 1200;
+const NOTE_DIGEST_TOTAL = 4500;
 
 /**
  * The note appended to an assistant message in the next turn's context.

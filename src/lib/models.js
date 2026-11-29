@@ -13,6 +13,12 @@ export const GROQ_MODELS = ["qwen/qwen3.8-27b", "openai/gpt-oss-120b", "openai/g
 export const GEMINI_MODELS = ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-3.1-flash-lite"];
 
 /**
+ * Frontier writers, used only by the owner diagnostic and, later, by the
+ * judgement-heavy answer path. Kept here so no route hard-codes a model id.
+ */
+export const GEMINI_WRITERS = ["gemini-3.1-pro-preview", "gemini-3.6-flash", "gemini-3.5-flash"];
+
+/**
  * Models the writer may be switched to. Tool rounds stay on the provider
  * default, so this list only affects the answer itself. Ids only: the client
  * carries the labels and prices, because those are shown to the user.

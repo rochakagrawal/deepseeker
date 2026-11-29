@@ -262,8 +262,9 @@ function evidenceSummary(state) {
   };
 }
 
-const DIGEST_COUNT = 4;
-const DIGEST_CHARS = 700;
+const DIGEST_COUNT = 6;
+// Enough of a page or an email to quote from, not just to name it.
+const DIGEST_CHARS = 2400;
 
 /** Keep a short, cleaned copy of what a tool returned, for the next turn. */
 function noteDigest(state, name, args, content) {

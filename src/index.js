@@ -47,6 +47,7 @@ import { checkClaims, findContradictions } from "./lib/claims.js";
 import { parseVerification, verificationPrompt, verifyClaimsWithModel, verifyCitationsWithModel } from "./lib/verify.js";
 import { traceText } from "./lib/trace.js";
 import { BLOCK_GUIDE } from "./lib/blocks.js";
+import { GEMINI_WRITERS } from "./lib/models.js";
 import { planEviction } from "./storage.js";
 import { beginTurn, finishTurn, pruneTurnLog, recentTurns } from "./turnlog.js";
 import { callProvider, fallbackFor, serverKey, streamProvider, GO_DEFAULT_MODEL, DEEPSEEK_DEFAULT_MODEL } from "./provider.js";
@@ -3947,6 +3948,56 @@ export default {
         .bind(id)
         .run();
       return json({ ok: true });
+    }
+
+    // Compare a frontier writer against the in-app one on the same evidence.
+    // Owner-only: it spends a Gemini call and a research packet.
+    if (url.pathname === "/v1/debug/write" && request.method === "GET") {
+      if (!who.admin) return json({ error: "owner only" }, 403);
+      const question = url.searchParams.get("q") || "";
+      const asked = url.searchParams.get("model") || "";
+      const model = GEMINI_WRITERS.includes(asked) ? asked : GEMINI_WRITERS[0];
+      const key = String(env?.GEMINI_API_KEY || "").trim();
+      if (!question) return json({ error: "q is required" }, 400);
+      if (!key) return json({ error: "no GEMINI_API_KEY" }, 400);
+      try {
+        const packet = await executeTool(env, "research", { query: question, pages: 4 }, {
+          webProvider: "exa",
+          conversationId: "debug-write",
+        });
+        const urls = [...new Set(String(packet).match(/https?:\/\/[^\s)"']+/g) || [])].slice(0, 12);
+        const prompt = [
+          "You are the writer of a personal assistant. Answer the question below using the evidence.",
+          "Choose the length and shape from the question: a broad question about options deserves a structured briefing with named options, costs, trade-offs and a recommendation, not a table summary. A definition is a paragraph.",
+          "Cite with [n] using this numbered source list. Do not invent facts that the evidence does not support.",
+          ...urls.map((u, i) => `${i + 1}. ${u}`),
+          "",
+          `Question: ${question}`,
+          "",
+          `Evidence:\n${String(packet).slice(0, 24000)}`,
+        ].join("\n");
+        const response = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`,
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              contents: [{ role: "user", parts: [{ text: prompt }] }],
+              generationConfig: { temperature: 0.3, maxOutputTokens: 8192 },
+            }),
+            signal: AbortSignal.timeout(120000),
+          },
+        );
+        const body = await response.json().catch(() => null);
+        const text =
+          body?.candidates?.[0]?.content?.parts?.map((part) => String(part?.text || "")).join("") || "";
+        if (!response.ok || !text) {
+          return json({ error: body?.error?.message || `Gemini ${response.status}`, model }, 502);
+        }
+        return json({ model, chars: text.length, words: text.split(/\s+/).filter(Boolean).length, sources: urls.length, text });
+      } catch (error) {
+        return json({ error: error instanceof Error ? error.message : String(error) }, 502);
+      }
     }
 
     // TEMPORARY: what does the router actually decide for a given question?

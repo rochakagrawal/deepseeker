@@ -111,5 +111,6 @@ test("the digest block is bounded", () => {
     })),
   };
   const note = evidenceNote(evidence, { digests: true });
-  assert.ok(note.length < 2000, `note was ${note.length} characters`);
+  // The carry is larger now (full passages, not names), but still bounded.
+  assert.ok(note.length < 6000, `note was ${note.length} characters`);
 });
