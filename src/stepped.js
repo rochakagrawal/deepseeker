@@ -300,6 +300,13 @@ function citationNoteFor(state) {
   ].join("\n");
 }
 
+/** The text around a URL: a search result's snippet, when no page was read. */
+function snippetAround(evidenceText, url) {
+  const index = String(evidenceText || "").indexOf(url);
+  if (index < 0) return "";
+  return String(evidenceText).slice(Math.max(0, index - 160), index + 900);
+}
+
 /**
  * The sentences that carry a citation, paired with the page each names.
  *
@@ -316,17 +323,21 @@ export function collectCitationEntries(text, evidenceText, sources) {
   }
   const entries = [];
   const seen = new Set();
-  const sentenceRe = /[^.!?\n]*\[\[\d{1,2}\]\][^.!?\n]*[.!?]?/g;
+  // The writer is asked for [n]; older answers and some models use [[n]].
+  // A markdown link [n](url) is already bound and is not a marker.
+  const marker = "(?:\\[\\[(\\d{1,2})\\]\\]|\\[(\\d{1,2})\\](?!\\())";
+  const sentenceRe = new RegExp(`[^.!?\\n]*${marker}[^.!?\\n]*[.!?]?`, "g");
   let match;
   while ((match = sentenceRe.exec(text)) && entries.length < 6) {
     const sentence = match[0].trim();
-    const number = Number((sentence.match(/\[\[(\d{1,2})\]\]/) || [])[1]);
+    const numberMatch = new RegExp(marker).exec(sentence);
+    const number = Number(numberMatch?.[1] || numberMatch?.[2]);
     const url = sources[number - 1];
     if (!url) continue;
     const key = `${number}|${sentence}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    const page = pages.get(url);
+    const page = pages.get(url) || snippetAround(evidenceText, url);
     if (!page) continue;
     entries.push({ number, sentence, url, text: page });
   }
@@ -1936,7 +1947,12 @@ async function writeStep(state, io, deps) {
           state.toolsUsed.push({ name, ok, ...(ok ? { args } : {}) });
           if (ok) noteDigest(state, name, args, content);
           addMapBlock(state, content);
-          if (WEB_SOURCE_TOOLS.has(name)) addSources(state, content);
+          if (WEB_SOURCE_TOOLS.has(name)) {
+            addSources(state, content);
+            // The page text is what the citation checker compares against;
+            // a gap-round search used to add the links but not the text.
+            state.evidenceText += `\n${content || ""}`;
+          }
           state.thread.push({
             role: "tool",
             tool_call_id: call?.id || `call-${gapRounds}-${state.toolsUsed.length}`,
@@ -2385,29 +2401,46 @@ async function writeStep(state, io, deps) {
         state.citationCheck = checked;
         pushEvent(state.trace, {
           kind: "note",
-          note: `citations checked: ${citationEntries.length}, unsupported ${
-            checked.citations.filter((entry) => entry.verdict !== "supported").length
-          }`,
+          note: `citations checked: ${checked.citations
+            .map((entry) => `${entry.index}:${entry.verdict}:${String(entry.reason || "").slice(0, 60)}`)
+            .join(" | ")}`,
         });
+        // Only a page that says otherwise removes its marker. "Unsupported"
+        // is often just the excerpt the engine read: the page may support the
+        // sentence beyond it, and stripping on that removed valid citations.
         const unsupported = new Set(
-          checked.citations.filter((entry) => entry.verdict !== "supported").map((entry) => entry.index),
+          checked.citations
+            .filter((entry) => entry.verdict === "contradicted")
+            .map((entry) => entry.index),
         );
         if (unsupported.size > 0) {
           pushEvent(state.trace, {
             kind: "note",
-            note: `${unsupported.size} citation(s) removed: the page did not support the sentence`,
+            note: `${unsupported.size} citation(s) removed: the page contradicted the sentence`,
           });
           answer.text = [...unsupported]
             .map((index) => citationEntries[index])
             .filter(Boolean)
             .reduce(
-              (text, entry) => text.split(`[[${entry.number}]]`).join(""),
+              (text, entry) =>
+                text.replace(
+                  new RegExp(`\\[\\[?${entry.number}\\]?\\](?!\\()`, "g"),
+                  "",
+                ),
               answer.text,
             );
         }
       } else {
-        pushEvent(state.trace, { kind: "note", note: "citation check unavailable" });
+        // A marker that could not be checked is not evidence. Removing it is
+        // the honest outcome: the reader sees no citation rather than an
+        // unverified one.
+        pushEvent(state.trace, { kind: "note", note: "citation check unavailable; markers removed" });
+        answer.text = answer.text.replace(/\[\[?\d{1,2}\]?\](?!\()/g, "");
       }
+    } else if (/\[\[?\d{1,2}\]?\](?!\()/.test(answer.text)) {
+      // Markers with no page text to compare against cannot be checked.
+      pushEvent(state.trace, { kind: "note", note: "no page text for citations; markers removed" });
+      answer.text = answer.text.replace(/\[\[?\d{1,2}\]?\](?!\()/g, "");
     }
     // [[2]] becomes a small linked [2]; a marker that leaked into a card is
     // removed, because card JSON is printed, not parsed as prose.
