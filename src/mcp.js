@@ -264,11 +264,13 @@ const IMAGE_SEARCH_TOOL = {
   function: {
     name: "image_search",
     description:
-      "Find real photographs on the web (Brave image index) and return image URLs with their source page. Use it to illustrate an answer about places, products, routes, vehicles, people or events: include two to four results as markdown images linked to the page. This finds existing pictures; it does not generate them.",
+      "Find real photographs on the web (Brave image index) and return candidate image URLs with their source page. This finds existing pictures; it does not generate them. Call it only when the current turn plan explicitly permits a photo or gallery. The plan decides whether to show one image or a gallery; do not add photographs to a text answer.",
     parameters: {
       type: "object",
       properties: {
         query: { type: "string", description: "What the picture should show." },
+        focus: { type: "string", description: "Optional exact subject/name to rank for." },
+        current: { type: "boolean", description: "Prefer the current officeholder/person and down-rank predecessors." },
         count: { type: "integer", minimum: 1, maximum: 8, description: "How many results. Default 6." },
       },
       required: ["query"],
@@ -970,6 +972,11 @@ async function runEditImage(env, args) {
   return `Edited image: ${url}\nGive the user this link as a markdown image: ![${prompt.slice(0, 60)}](${url})`;
 }
 
+// Keep enough of the page for focused reading to find a relevant section beyond
+// the navigation/opening. The packet still carries only a focused 3,200-character
+// excerpt per page; this cap is the reader's input, not the writer's context.
+const PAGE_TEXT_CHARS = 16000;
+
 /** Jina turns a URL into clean markdown. It is good, and sometimes slow. */
 async function jinaRead(env, url, budgetMs = 12000) {
   const key = String(env?.JINA_API_KEY || "").trim();
@@ -987,7 +994,7 @@ async function jinaRead(env, url, budgetMs = 12000) {
   });
   if (!response.ok) throw new Error(`Jina ${response.status}`);
   const text = await response.text();
-  return { text: text.slice(0, 8000), truncated: text.length > 8000 };
+  return { text: text.slice(0, PAGE_TEXT_CHARS), truncated: text.length > PAGE_TEXT_CHARS };
 }
 
 /** Menus, cookie banners and footers across the web's usual shapes. */
@@ -1045,7 +1052,7 @@ async function pageText(url) {
     .replace(/\s+/g, " ")
     .trim();
   const image = pageImages(raw, url)[0] || "";
-  return { title: title.trim(), text: text.slice(0, 8000), image, truncated: text.length > 8000 };
+  return { title: title.trim(), text: text.slice(0, PAGE_TEXT_CHARS), image, truncated: text.length > PAGE_TEXT_CHARS };
 }
 
 /** Firecrawl renders the page in a browser: the slow, last-resort tier. */
@@ -1062,7 +1069,7 @@ export async function firecrawlRead(env, url) {
   const body = await response.json();
   const markdown = String(body?.data?.markdown || "").trim();
   if (!markdown) throw new Error("Firecrawl returned no text.");
-  return { text: markdown.slice(0, 8000), truncated: markdown.length > 8000 };
+  return { text: markdown.slice(0, PAGE_TEXT_CHARS), truncated: markdown.length > PAGE_TEXT_CHARS };
 }
 
 /**
@@ -1355,6 +1362,26 @@ export function alternateSearchEngine(env, primary) {
   return "";
 }
 
+/** Round-robin allocation: every sub-question gets its first page before any
+ * sub-question gets a second. This prevents a large shared pool from starving
+ * the final part of a multi-part question. */
+export function allocateResearchUrls(perQuery, wanted) {
+  const out = [];
+  const seen = new Set();
+  const lists = (Array.isArray(perQuery) ? perQuery : []).map((list) => Array.isArray(list) ? list : []);
+  const depth = Math.max(0, ...lists.map((list) => list.length));
+  for (let rank = 0; rank < depth && out.length < wanted; rank += 1) {
+    for (const list of lists) {
+      const url = list[rank];
+      if (!url || seen.has(url)) continue;
+      seen.add(url);
+      out.push(url);
+      if (out.length >= wanted) return out;
+    }
+  }
+  return out;
+}
+
 async function runResearch(env, args, provider, options = {}) {
   const trace = typeof options.onTrace === "function" ? options.onTrace : undefined;
   const query = cleanSearchQuery(args?.query) || String(args?.query || "").trim().slice(0, 300);
@@ -1371,7 +1398,7 @@ async function runResearch(env, args, provider, options = {}) {
 
   // Five, not three: a survey or a comparison often needs a fourth or fifth
   // source, and the model can only ask for what the tool will fetch.
-  const pagesWanted = Number.isFinite(Number(args?.pages)) ? Math.max(0, Math.min(6, Number(args.pages))) : 4;
+  let pagesWanted = Number.isFinite(Number(args?.pages)) ? Math.max(0, Math.min(6, Number(args.pages))) : 4;
   // The classifier's decomposition, before any cache lookup: two runs that ask
   // the same words but split them into different sub-questions must not share
   // one cached packet. Without this, fixing the splitter still served the old
@@ -1379,6 +1406,9 @@ async function runResearch(env, args, provider, options = {}) {
   const planned = Array.isArray(args?.queries)
     ? args.queries.map((entry) => cleanSearchQuery(entry)).filter(Boolean).slice(0, 4)
     : [];
+  // A shared three-page pool silently starved the fourth sub-question. Guarantee
+  // one full page per planned part, within the six-page free-research ceiling.
+  pagesWanted = Math.max(pagesWanted, Math.min(6, planned.length));
   // Cached in R2, not D1: a repeat question inside 15 minutes costs no search
   // quota and no database read at all.
   const deep = args?.deep === true;
@@ -1458,7 +1488,10 @@ async function runResearch(env, args, provider, options = {}) {
   const thin = (text) => (String(text || "").match(/https?:\/\//g) || []).length < 2;
   let secondary = [];
   if (second) {
-    const weak = queries.filter((_, index) => thin(primary[index]));
+    // One second-index retry is enough to recover a thin packet. Retrying every
+    // query on both indexes could double the search subrequests past the free
+    // invocation ceiling.
+    const weak = queries.filter((_, index) => thin(primary[index])).slice(0, 1);
     if (weak.length > 0) {
       secondary = await Promise.all(
         weak.map((variant) =>
@@ -1480,16 +1513,11 @@ async function runResearch(env, args, provider, options = {}) {
   const perQuery = primary.map((text) =>
     [...new Set((String(text || "").match(/https?:\/\/[^\s)"']+/g) || []).map((url) => url.replace(/[.,;]+$/, "")))],
   );
-  const interleaved = [];
-  for (let rank = 0; rank < 3; rank += 1) {
-    for (const list of perQuery) {
-      if (list[rank]) interleaved.push(list[rank]);
-    }
-  }
-  const urls = [...new Set(interleaved)];
   // Deep looks at more pages, then keeps the ones that share the most words
   // with the question — a cheap rerank, but it puts the relevant page first.
-  const chosen = urls.slice(0, deep ? Math.max(pagesWanted, 5) : pagesWanted + 1);
+  const targetPages = Math.min(5, deep ? Math.max(pagesWanted, 5) : pagesWanted);
+  const urls = allocateResearchUrls(perQuery, targetPages);
+  const chosen = urls.slice(0, targetPages);
   // Hard ceiling per page. A heavy news site can hold Jina or Firecrawl for
   // twenty seconds, and one slow page must not decide how long the whole
   // answer takes: whatever has arrived by then is what we use.
@@ -1498,7 +1526,7 @@ async function runResearch(env, args, provider, options = {}) {
   }
   // Each page is read against the question, not from its top: a spec whose
   // answer sits in section 7 must not lose that section to its navigation.
-  // And a page whose text was cut at the 6,000-character cap says so, so the
+  // And a page whose text was cut at the reader cap says so, so the
   // model cannot claim the page is silent about something it never saw.
   const question = `${query} ${focus}`.trim();
   // A default one page check should not wait nine seconds per page: two slow
@@ -1547,7 +1575,7 @@ async function runResearch(env, args, provider, options = {}) {
       score: terms.reduce((total, term) => total + (page.toLowerCase().includes(term) ? 1 : 0), 0),
     }))
     .sort((a, b) => b.score - a.score)
-    .slice(0, deep ? Math.max(pagesWanted, 5) : pagesWanted)
+    .slice(0, targetPages)
     .map((entry) => entry.page);
 
   const extracts = ranked.join("\n\n");
@@ -1668,8 +1696,15 @@ async function flightRoute(icao) {
  * allowance and died with "Too many subrequests by single Worker invocation".
  */
 export function toolCost(name, options = {}) {
-  if (name === "research") return options.deep ? 5 : 3;
-  if (name === "image_search" || name === "read_url" || name === "web_search") return 1;
+  if (name === "research") {
+    // Up to four queries × four provider attempts, one four-attempt second-index
+    // retry, plus four reader tiers for each page. Query expansion and the gather
+    // model are the two subrequests reserved by the engine's guard.
+    const pages = Math.max(0, Math.min(5, Number(options.pages) || (options.deep ? 5 : 3)));
+    return pages * 4 + 20;
+  }
+  if (name === "read_url") return 4;
+  if (name === "image_search" || name === "web_search") return 1;
   // One position feed (adsb.lol) and one schedule provider (AirLabs).
   if (name === "flight") return 2;
   return 1;
@@ -4174,6 +4209,38 @@ const withTimeout = (promise, ms) =>
     }),
   ]);
 
+const IMAGE_STOPWORDS = new Set(["the", "and", "for", "with", "from", "that", "this", "mr", "mrs", "ms", "dr", "singapore", "prime", "minister", "president", "current", "official"]);
+
+/** Rank by entity match, recency and portrait quality before the engine picks a
+ * hero. Brave's first image is often a predecessor or a cropped event photo. */
+export function rankImageResults(items, { focus = "", current = false } = {}) {
+  const terms = String(focus || "").toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+  const focusTerms = [...new Set(terms.filter((term) => term.length > 2 && !IMAGE_STOPWORDS.has(term)))];
+  const year = new Date().getFullYear();
+  return (Array.isArray(items) ? items : []).map((item, index) => {
+    const title = String(item?.title || "").replace(/\s+/g, " ").trim();
+    const page = String(item?.url || "").trim();
+    const image = String(item?.properties?.url || item?.thumbnail?.src || "").trim();
+    const width = Number(item?.properties?.width || item?.thumbnail?.width || 0);
+    const height = Number(item?.properties?.height || item?.thumbnail?.height || 0);
+    const lower = title.toLowerCase();
+    let score = item?.properties?.url ? 1 : 0;
+    for (const term of focusTerms) if (lower.includes(term)) score += 8;
+    if (/\b(headshot|portrait|official photo|profile photo|head and shoulders)\b/i.test(title)) score += 6;
+    if (/\b(government|parliament|official|\.gov\.)\b/i.test(`${title} ${page}`)) score += 3;
+    if (current && /\b(former|previous|predecessor|ex[- ]|old)\b/i.test(title)) score -= 10;
+    const shownYear = Number((title.match(/\b(19|20)\d{2}\b/) || [])[0]);
+    if (current && shownYear && shownYear < year - 1) score -= 5;
+    if (width > 0 && height > 0) {
+      if (width < 400 || height < 400) score -= 8;
+      const ratio = width / height;
+      if (ratio >= 0.55 && ratio <= 0.9) score += 5;
+      else if (ratio > 1.35) score -= 3;
+    }
+    return { item, index, score, title, page, image, width, height };
+  }).filter((entry) => /^https?:/i.test(entry.image)).sort((a, b) => b.score - a.score || a.index - b.index);
+}
+
 /**
  * Real photographs, not generated ones: an image search costs one subrequest
  * and returns links, so it never touches the image-generation allowance.
@@ -4195,14 +4262,10 @@ async function runImageSearch(env, args) {
     payload = null;
   }
   const items = Array.isArray(payload?.results) ? payload.results : [];
-  const lines = [];
-  for (const item of items.slice(0, 8)) {
-    const image = String(item?.properties?.url || item?.thumbnail?.src || "").trim();
-    if (!image || !/^https?:/i.test(image)) continue;
-    const title = String(item?.title || query).replace(/\s+/g, " ").trim();
-    const page = String(item?.url || "").trim();
-    lines.push(`${lines.length + 1}. ${title}\nimage: ${image}${page ? `\npage: ${page}` : ""}`);
-  }
+  const ranked = rankImageResults(items, { focus: args?.focus || query, current: args?.current === true });
+  const lines = ranked.slice(0, count).map((entry, index) =>
+    `${index + 1}. ${entry.title || query}\nimage: ${entry.image}${entry.page ? `\npage: ${entry.page}` : ""}`,
+  );
   if (lines.length === 0) return "No images found for that query.";
   return `Images (${lines.length}):\n\n${lines.join("\n\n")}`;
 }
@@ -4284,11 +4347,15 @@ async function runWebSearch(env, args, provider, trace) {
       (name !== "firecrawl" || typeof env?.FIRECRAWL_API_KEY === "string") &&
       (name !== "exa" || typeof env?.EXA_API_KEY === "string"),
   );
+  // Four attempts per query keep four queries, six four-tier page reads, the
+  // query-expansion call and the gather model inside the 42-subrequest ceiling.
+  // The normal order already reaches a keyless provider within four when keys
+  // are absent, while configured providers retain their priority.
   const now = Date.now();
   // Skip whichever provider recently said it was out of allowance; if every one
   // of them is cooling down, try them all rather than answer with nothing.
   const fresh = order.filter((name) => (searchCooldown[name] || 0) <= now);
-  const attempts = fresh.length > 0 ? fresh : order;
+  const attempts = (fresh.length > 0 ? fresh : order).slice(0, 4);
 
   const errors = [];
   const { attemptMs, totalMs } = searchBudget(env);

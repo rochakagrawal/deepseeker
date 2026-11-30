@@ -22,8 +22,9 @@
 
 import { newTrace, pushEvent, traceOutcome, traceRoute } from "./lib/trace.js";
 import { sourceOfTools } from "./lib/context.js";
+import { cardKindForFence } from "./lib/plan.js";
 
-export const STEP_VERSION = 3;
+export const STEP_VERSION = 4;
 
 /** How much work one `gather` step is allowed to do. */
 export const STEP_UNIT = { round: "round", call: "call" };
@@ -53,12 +54,33 @@ const modelMeta = (state, options) => ({
   effort: String(options?.reasoningEffort || "none"),
 });
 
-function withModelTrace(deps, state) {
+function turnDeadlineSignal(state, io, clientSignal) {
+  const remaining = Number(state.deadlineAt || 0) - Date.now();
+  if (remaining <= 0) throw new DOMException("The turn deadline was reached.", "AbortError");
+  const timeout = AbortSignal.timeout(Math.max(1, remaining));
+  return clientSignal ? AbortSignal.any([clientSignal, timeout]) : timeout;
+}
+
+function optionalTurnDeadlineSignal(state, io) {
+  try {
+    return turnDeadlineSignal(state, io, io.signal);
+  } catch {
+    return null;
+  }
+}
+
+function withModelTrace(deps, state, io) {
+  const imageCache = new Map();
   const report = (fn, call) => async (options) => {
     if (typeof fn !== "function") throw new Error(`No ${call} function`);
     const started = Date.now();
     try {
-      const result = await fn(options);
+      state.subrequests += 1;
+      const signal = turnDeadlineSignal(state, io, options.signal);
+      const messages = typeof deps.hydrateImageMessages === "function"
+        ? await deps.hydrateImageMessages(io.env, options.messages, imageCache)
+        : options.messages;
+      const result = await fn({ ...options, messages, signal });
       const meta = modelMeta(state, options);
       pushEvent(state.trace, {
         kind: "model",
@@ -75,9 +97,8 @@ function withModelTrace(deps, state) {
           : {}),
       });
       // The level of the call that most recently produced text is the level
-      // the answer was written at. That is usually the writer, but a gather
-      // round that answers directly is also a writer, and the footer must not
-      // report "off" for a turn that actually thought at low.
+      // the answer was written at. Gather prose is discarded, so in a completed
+      // turn this is the writer (or its final correction/continuation).
       state.writerEffort = meta.effort;
       state.trace.efforts = [...new Set([...(state.trace.efforts || []), meta.effort])];
       return result;
@@ -145,6 +166,7 @@ export function initialState({ body, owner, requestId, stepUnit = STEP_UNIT.roun
     visualVerdict: "",
     visualNote: "",
     pendingCalls: [],
+    pendingRoutedTool: null,
     gatherStage: "model",
     gatherStartedAt: 0,
     routed: null,
@@ -158,6 +180,12 @@ export function initialState({ body, owner, requestId, stepUnit = STEP_UNIT.roun
     // mailbox said.
     digests: [],
     sources: [],
+    // Full-page extracts are tracked separately from search snippets. Citations
+    // and evidence sufficiency must describe pages actually read first.
+    evidencePages: [],
+    seenPageUrls: [],
+    pagesRead: 0,
+    answerState: null,
     mapBlocks: [],
     flightBlocks: [],
     photoBlocks: [],
@@ -196,7 +224,10 @@ export function packTurn(turn) {
     // report the resolved effort but not the setting that produced it.
     reasoningMode: turn.reasoningMode,
     effortForTurn: turn.effortForTurn,
-    systemText: turn.systemText,
+    // Shape guidance is stored separately from durable context so the gather
+    // prompt does not carry a second copy of memory/security/date text.
+    systemText: turn.shapeText || "",
+    contextText: turn.contextText || "",
     context: turn.context,
     modelForTurn: turn.modelForTurn,
     writerModel: turn.writerModel || turn.modelForTurn,
@@ -204,13 +235,22 @@ export function packTurn(turn) {
     writerProvider: turn.writerProvider || turn.provider,
     researchModel: turn.researchModel || turn.modelForTurn,
     question: turn.question,
-    questionContent: turn.questionContent,
+    // Short /media references only; provider calls rehydrate bytes transiently.
+    questionContent: Array.isArray(turn.questionContentRefs)
+      ? turn.questionContentRefs
+      : typeof turn.questionContent === "string"
+        ? turn.questionContent
+        : String(turn.question?.content || ""),
+    // Counts only: attachment bytes/resolved URLs do not belong in DO state.
+    imageCount: Number(turn.imageCount ?? turn.resolved?.parts?.length ?? 0),
+    previousAnswerState: turn.conversation?.messages?.findLast?.((message) => message?.role === "assistant")?.answerState || null,
     visionUsed: turn.visionUsed,
     memory: turn.memory,
     reference: turn.reference,
     fastRequested: turn.fastRequested,
     deepResearch: turn.deepResearch,
     forceSearch: turn.forceSearch,
+    region: turn.region || "",
     // Computed in one place, as the engine does: direct mode + globe + not Fast.
     nativeSearch: turn.provider === "deepseek" && turn.forceSearch === true && turn.fastRequested !== true,
     unreadableAttachment: turn.unreadableAttachment,
@@ -228,14 +268,15 @@ export function packTurn(turn) {
 const unique = (values) => [...new Set(values)];
 
 /** The few arguments worth remembering: what was searched, which message read. */
-const LOOKUP_ARG_KEYS = ["query", "message_id", "thread_id", "url", "flight", "base", "quote", "count", "max_results"];
+const LOOKUP_ARG_KEYS = ["query", "queries", "pages", "deep", "focus", "objective", "message_id", "thread_id", "url", "flight", "base", "quote", "from", "to", "date", "count", "max_results"];
 
 function compactArgs(args) {
   const out = {};
   for (const key of LOOKUP_ARG_KEYS) {
     const value = args?.[key];
     if (typeof value === "string" && value.trim()) out[key] = value.slice(0, 160);
-    else if (typeof value === "number") out[key] = value;
+    else if (Array.isArray(value)) out[key] = value.filter((entry) => typeof entry === "string").slice(0, 4).map((entry) => entry.slice(0, 120));
+    else if (typeof value === "number" || typeof value === "boolean") out[key] = value;
   }
   return out;
 }
@@ -264,15 +305,31 @@ function evidenceSummary(state) {
   };
 }
 
+function evidenceSources(state) {
+  return (state.evidencePages || []).length > 0
+    ? state.evidencePages.map((page) => page.url)
+    : state.sources || [];
+}
+
+function answerStateFor(plan) {
+  if (!plan?.prose) return null;
+  return {
+    depth: plan.prose.depth || "standard",
+    longForm: plan.longForm || "",
+    structure: Array.isArray(plan.prose.structure) ? plan.prose.structure.slice(0, 8) : [],
+    targetWords: Number(plan.prose.targetWords || plan.prose.maxWords || 0),
+  };
+}
+
 const DIGEST_COUNT = 6;
 // Enough of a page or an email to quote from, not just to name it.
 const DIGEST_CHARS = 2400;
 
 /** Keep a short, cleaned copy of what a tool returned, for the next turn. */
 function noteDigest(state, name, args, content) {
-  const text = String(content || "").replace(/\s+/g, " ").trim();
+  const text = digestFor(name, content);
   if (!text) return;
-  state.digests.push({ name, args: compactArgs(args), digest: text.slice(0, DIGEST_CHARS) });
+  state.digests.push({ name, args: compactArgs(args), digest: text });
   if (state.digests.length > DIGEST_COUNT) state.digests.shift();
 }
 
@@ -318,11 +375,8 @@ function snippetAround(evidenceText, url) {
  */
 export function collectCitationEntries(text, evidenceText, sources) {
   const pages = new Map();
-  for (const chunk of String(evidenceText || "").split(/\n\n(?=--- )/)) {
-    const match = /^--- (\S+)/.exec(chunk);
-    if (!match) continue;
-    const url = match[1].replace(/[),.;]+$/, "");
-    if (!pages.has(url)) pages.set(url, chunk);
+  for (const page of researchPages(evidenceText)) {
+    if (!pages.has(page.url)) pages.set(page.url, `--- ${page.url} ---\n${page.text}`);
   }
   const entries = [];
   const seen = new Set();
@@ -347,16 +401,18 @@ export function collectCitationEntries(text, evidenceText, sources) {
   return entries;
 }
 
-const CARD_FENCE =
-  /```(timeline|flow|place|gallery|chart|mermaid|infographic|spec|flight|transit|map|hours|stat)\b[\s\S]*?```/g;
-
 /**
  * A card is structured data, not prose: a marker inside it is printed raw.
- * Citation beacons belong in sentences, so they are removed from card JSON.
+ * Citation beacons belong in sentences, so they are removed from card JSON,
+ * including cards the renderer infers from plain/unlabelled fences.
  */
 export function stripCitationsFromCards(text) {
-  return String(text || "").replace(CARD_FENCE, (block) =>
-    block.replace(/\[{1,2}\d{1,2}\]{1,2}(?:\([^)]*\))?/g, ""),
+  return String(text || "").replace(
+    /```([A-Za-z][\w-]*)?[^\S\r\n]*(?:\r?\n)?([\s\S]*?)```/g,
+    (block, language, body) => {
+      if (!cardKindForFence(language || "", body)) return block;
+      return block.replace(/\[{1,2}\d{1,2}\]{1,2}(?:\([^)]*\))?/g, "");
+    },
   );
 }
 
@@ -411,13 +467,110 @@ export function splitSourcesBlock(text) {
   return { body: value.slice(0, match.index), sources: match[0] };
 }
 
-function addSources(state, text, limit = 8) {
-  for (const url of String(text || "").match(/https?:\/\/[^\s)"']+/g) || []) {
-    const clean = url.replace(/[.,;]+$/, "");
-    if (!/\.(jpe?g|png|gif|svg|webp|ico)(\?|$)/i.test(clean) && state.sources.length < limit) {
-      if (!state.sources.includes(clean)) state.sources.push(clean);
+const EVIDENCE_CHARS = 80_000;
+
+/** Keep a bounded citation corpus. New research is packed pages-first when the
+ * remaining space is small, so old snippets cannot crowd out fresh full pages. */
+export function appendEvidence(state, text) {
+  const value = String(text || "").trim();
+  if (!value) return;
+  let corpus = String(state.evidenceText || "");
+  let room = EVIDENCE_CHARS - corpus.length;
+  if (value.length > room) {
+    // Evict the oldest corpus in tandem with its citations. New research is
+    // packed pages-first, so retained source numbers always have text to check.
+    const oldRoom = Math.max(0, EVIDENCE_CHARS - Math.min(value.length, EVIDENCE_CHARS) - 1);
+    corpus = oldRoom > 0 ? corpus.slice(-oldRoom) : "";
+    room = EVIDENCE_CHARS - corpus.length;
+  }
+  if (room <= 0) return;
+  const packed = value.length > room ? evidenceForContext(value, room) : value;
+  state.evidenceText = `${corpus}${corpus ? "\n" : ""}${packed.slice(0, room)}`.slice(0, EVIDENCE_CHARS);
+  if (state.evidenceText !== corpus) {
+    const retainedUrls = new Set([
+      ...researchPages(state.evidenceText).map((page) => page.url),
+      ...(state.evidenceText.match(/https?:\/\/[^\s)"']+/g) || []).map((url) => url.replace(/[.,;]+$/, "")),
+    ]);
+    state.sources = (state.sources || []).filter((url) => retainedUrls.has(url));
+    state.evidencePages = (state.evidencePages || []).filter((page) => retainedUrls.has(page.url));
+  }
+}
+
+/** Full-page sections in a research packet, distinct from search snippets. */
+export function researchPages(text) {
+  const raw = String(text || "");
+  const pages = [];
+  for (const chunk of raw.split(/\n\n(?=--- )/)) {
+    const match = /^--- (https?:\/\/\S+?)(?: \([^\n]*\))? ---\n([\s\S]*)$/.exec(chunk.trimStart());
+    if (!match) continue;
+    pages.push({ url: match[1].replace(/[),.;]+$/, ""), text: match[2].trim() });
+  }
+  // read_url returns "<url>\n\n<page text>" rather than a research packet.
+  if (pages.length === 0) {
+    const direct = /^(https?:\/\/\S+)\n\n([\s\S]+)$/.exec(raw.trimStart());
+    if (direct) pages.push({ url: direct[1].replace(/[),.;]+$/, ""), text: direct[2].trim() });
+  }
+  return pages;
+}
+
+function addSources(state, text, limit = 12) {
+  state.evidencePages ||= [];
+  state.seenPageUrls ||= [];
+  const pages = researchPages(text);
+  for (const page of pages) {
+    if (!state.seenPageUrls.includes(page.url)) {
+      // Keep provenance/counts in serialised turn state, not a second copy of
+      // every page body; evidenceText already carries the citation corpus.
+      state.evidencePages.push({ url: page.url, chars: page.text.length });
+      state.seenPageUrls.push(page.url);
+      state.pagesRead = (state.pagesRead || 0) + 1;
     }
   }
+  // Snippets are useful fallbacks, but never outrank pages the engine opened —
+  // including pages read after an earlier snippet-only search in the same turn.
+  const candidates = [
+    ...pages.map((page) => page.url),
+    ...(state.sources || []),
+    ...(String(text || "").match(/https?:\/\/[^\s)"']+/g) || []).map((url) => url.replace(/[.,;]+$/, "")),
+  ];
+  state.sources = [...new Set(candidates)]
+    .filter((url) => !/\.(jpe?g|png|gif|svg|webp|ico)(\?|$)/i.test(url))
+    .slice(0, limit);
+  if (state.evidencePages.length > 12) state.evidencePages = state.evidencePages.slice(-12);
+}
+
+/** Put page extracts before snippets when a tool packet must fit a context cap. */
+export function evidenceForContext(text, limit = 12_000) {
+  const raw = String(text || "").trim();
+  const pages = researchPages(raw);
+  if (pages.length === 0) return raw.slice(0, limit);
+  const pageText = pages.map((page) => `--- ${page.url} ---\n${page.text}`).join("\n\n");
+  const snippets = pages.length === 1 && !raw.trimStart().startsWith("---")
+    ? ""
+    : raw
+        .split(/\n\n(?=--- )/)
+        .filter((chunk) => !/^--- https?:\/\//.test(chunk.trimStart()))
+        .join("\n\n")
+        .trim();
+  const packed = `${pageText}${snippets ? `\n\nSearch snippets:\n${snippets}` : ""}`;
+  if (packed.length <= limit) return packed;
+  // Preserve the beginning of every page before spending the remainder on
+  // snippets. A single huge page may still be cut, but later pages are not lost
+  // behind the search-result block.
+  const perPage = Math.max(80, Math.floor((limit - 300) / pages.length));
+  const keptPages = pages.map((page) => `--- ${page.url} ---\n${page.text.slice(0, perPage)}`).join("\n\n");
+  const room = Math.max(0, limit - keptPages.length - 40);
+  return `${keptPages}${room && snippets ? `\n\nSearch snippets:\n${snippets.slice(0, room)}` : ""}`.slice(0, limit);
+}
+
+/** A follow-up digest must retain the pages, not only the search-result prefix. */
+function digestFor(name, content) {
+  const raw = String(content || "").replace(/\s+/g, " ").trim();
+  if (!raw) return "";
+  return (name === "research" || name === "web_search" ? evidenceForContext(content, DIGEST_CHARS) : raw)
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, DIGEST_CHARS);
 }
 
 /** Harnesses inject their own deps; a missing cleaner must not break the turn. */
@@ -515,14 +668,19 @@ function collectPhotoBlocks(state, query, content) {
       }),
     },
   ];
-  const more = items.slice(1, 5).map((item) => ({ url: item.image, caption: item.title }));
-  if (more.length >= 2) {
-    blocks.push({
-      lang: "gallery",
-      json: JSON.stringify({ title: query ? `${query} in pictures` : "Photographs", images: more }),
-    });
+  // A photograph is not a gallery. Only an explicit gallery/multiple-picture
+  // plan may promote the remaining stock results into a second card.
+  if (state.plan?.presentation?.kind === "gallery") {
+    const more = items.slice(1, 6).map((item) => ({ url: item.image, caption: item.title }));
+    if (more.length >= 2) {
+      blocks.push({
+        lang: "gallery",
+        json: JSON.stringify({ title: query ? `${query} in pictures` : "Photographs", images: more }),
+      });
+    }
   }
   state.photoBlocks = blocks;
+  state.photoStarted = true;
 }
 
 /**
@@ -535,7 +693,7 @@ function attachEvidenceBrief(state, deps) {
   if (!state.plan?.evidence?.required) return;
   let assessment;
   try {
-    assessment = deps.assessEvidence(state.plan.evidence, state.sources);
+    assessment = deps.assessEvidence(state.plan.evidence, evidenceSources(state));
   } catch {
     return;
   }
@@ -631,13 +789,16 @@ export function mergeContinuation(partial, more) {
 /** The photograph note, added once and only when the evidence has a picture. */
 export function offerPhotographs(state) {
   if (state.photographsOffered) return;
-  // Any photograph in the evidence is offered, not only when the router
-  // guessed the question was about a physical thing: charts and product shots
-  // arrive the same way, and the model decides whether one helps.
+  const kind = state.plan?.presentation?.kind;
+  // Evidence sometimes contains a logo or page thumbnail. That does not make a
+  // text turn visual; only the current plan may offer photographs to the writer.
+  if (kind !== "photo" && kind !== "gallery") return;
   if (!/https?:\/\/[^\s)"']+\.(?:jpe?g|png|webp)/i.test(state.evidenceText)) return;
   state.photographsOffered = true;
   state.toolSystem +=
-    "\n\nThere are photographs of it in the evidence. Include one where it genuinely helps the answer, and leave it out where the words are clearer on their own.";
+    kind === "gallery"
+      ? "\n\nThe user asked for multiple photographs. Use the supplied gallery; do not search for more."
+      : "\n\nOne relevant photograph is supplied. Use it once; do not create or request a gallery.";
 }
 
 /**
@@ -658,13 +819,16 @@ export const WEB_SOURCE_TOOLS = new Set([
   "web_search",
   "research",
   "read_url",
-  "image_search",
 ]);
 
 /** The tools this round may use. Mirrors the one-invocation rule exactly. */
 export function toolsForRound(state, tools) {
   const allowed = new Set(state.allowed);
-  const filter = (tool) => allowed.has(tool.function?.name);
+  const filter = (tool) => {
+    const name = tool.function?.name;
+    if (name === "image_search" && state.photoStarted) return false;
+    return allowed.has(name);
+  };
   if (state.routed && state.routed.tool === "none") {
     return tools.filter(filter);
   }
@@ -711,6 +875,8 @@ export async function runStep({ state, io, deps }) {
       return prepareStep(state, io, deps);
     case "route":
       return routeStep(state, io, deps);
+    case "route_tool":
+      return runPendingRoutedTool(state, io, deps);
     case "gather":
       return gatherStep(state, io, deps);
     case "write":
@@ -786,11 +952,8 @@ async function prepareStep(state, io, deps) {
     state.routed?.clarify
       ? "This request is missing one detail. Ask for it in a single short sentence and stop: do not answer, do not search, and do not guess."
       : "",
-    turn.systemText,
+    turn.contextText || "",
     deps.toolInstructions(turn.groups, { imageReady: Boolean(turn.generatedImageUrl) }),
-    // The policy can tell the writer which tool the request needs (a document,
-    // a calendar range, a route) without choosing the content for it.
-    String(state.routed?.hint || ""),
     "",
   ]
     .filter(Boolean)
@@ -800,12 +963,19 @@ async function prepareStep(state, io, deps) {
     ...(turn.generatedImageUrl ? [{ name: "generate_image", ok: true }] : []),
     ...(turn.visionUsed ? [{ name: "vision", ok: true }] : []),
   ];
+  // Gather and write are different jobs. The research model may request tools,
+  // but its prose is never the final answer: the selected writer owns shape,
+  // evidence assessment, citations and continuations in the next step.
+  if (turn.useTools) {
+    state.toolSystem +=
+      "\n\nGATHER STEP ONLY. Do not write the final answer. Call a tool only when it would materially improve the evidence. When the evidence is sufficient, stop with no tool call and no prose; the writer step will answer.";
+  }
   // A bigger ceiling nobody spends is not a feature. On High/Max the model is
   // told to keep gathering until the question is covered, so the extra rounds
   // are actually available to it rather than merely permitted.
   if (turn.useTools && (turn.plan.key === "high" || turn.plan.key === "max")) {
     state.toolSystem +=
-      "\n\nThis turn is set to gather thoroughly: do not answer from the first result.\nUse another lookup when it would materially improve the answer, then write.";
+      "\n\nThis turn is set to gather thoroughly: do not stop at the first result. Use another targeted lookup when it would materially improve coverage, then stop for the writer.";
   }
   if (turn.plan.brief) {
     // A brief is long: the tool round must not try to write it, or the answer
@@ -839,6 +1009,30 @@ async function prepareStep(state, io, deps) {
 
   state.phase = "route";
   return {};
+}
+
+function routeHintFor(state, turn) {
+  const hint = String(state.routed?.hint || "").trim();
+  if (!hint) return "";
+  const kind = state.plan?.presentation?.kind;
+  const allowed = new Set(state.allowed || []);
+  const namedTools = hint.match(/[a-z]+_[a-z_]+/g) || [];
+  if (namedTools.some((name) => !allowed.has(name))) return "";
+  if (/diagram|infographic|architecture|flowchart/i.test(hint) && !["diagram", "infographic"].includes(kind)) return "";
+  if (/create_document/i.test(hint) && (kind !== "document" || state.document || !documentBuildAllowed(turn))) return "";
+  if (/generate_image|edit_image/i.test(hint) && (kind !== "image" || state.toolsUsed?.some((tool) => tool.ok !== false && ["generate_image", "edit_image"].includes(tool.name)))) return "";
+  if (/image_search/i.test(hint) && (!["photo", "gallery"].includes(kind) || state.photoStarted)) return "";
+  if (/show_map/i.test(hint) && (kind !== "map" || state.mapBlocks?.length)) return "";
+  return hint;
+}
+
+function documentBuildAllowed(turn) {
+  return (
+    turn?.useTools === true &&
+    turn?.unreadableAttachment !== true &&
+    turn?.groups?.code === true &&
+    (turn.tools || []).some((tool) => tool.function?.name === "create_document")
+  );
 }
 
 /**
@@ -895,7 +1089,10 @@ async function buildRequestedDocument(state, io, deps) {
       subtitle: String(parsed.subtitle || "").slice(0, 300),
       sections: parsed.sections.slice(0, 8),
       ...(parsed.diagram ? { diagram: parsed.diagram } : {}),
-    }, { onTrace: traceHook(state) });
+    }, {
+      unreadableAttachment: turn.unreadableAttachment,
+      onTrace: traceHook(state),
+    });
     const url = String(created || "").match(/https?:\/\/\S+|\/media\/\S+/)?.[0];
     if (!url) return null;
     return { url, filename, format, title };
@@ -907,21 +1104,20 @@ async function buildRequestedDocument(state, io, deps) {
 
 async function routeStep(state, io, deps) {
   const turn = state.turn;
-  if (!turn.useTools) {
-    state.phase = "gather";
-    return {};
-  }
-  state.gatherStartedAt = Date.now();
-  const conversation = turn.conversation;
   const question = turn.question;
   const routeStartedAt = Date.now();
-  let routed = turn.nativeSearch
-    ? null
-    : await deps.routeQuestion(io.env, question.content, turn.context, {
-        deep: turn.deepResearch,
-        images: Array.isArray(turn.resolved?.parts) ? turn.resolved.parts.length : 0,
-        region: turn.region || "",
-      });
+  if (turn.useTools && !turn.nativeSearch) state.gatherStartedAt = Date.now();
+  let routed = null;
+  if (turn.useTools && !turn.nativeSearch) {
+    routed = await deps.routeQuestion(io.env, question.content, turn.context, {
+      deep: turn.deepResearch,
+      images: turn.imageCount || 0,
+      reasoningMode: turn.reasoningMode || "",
+      previousAnswerState: turn.previousAnswerState || null,
+      region: turn.region || "",
+    });
+    state.subrequests += 1;
+  }
   // The engine does not decide: policy has already checked flight evidence, a
   // form, a follow-up reference and every required parameter. If the classifier
   // is unavailable the policy still answers directly rather than guessing.
@@ -931,7 +1127,7 @@ async function routeStep(state, io, deps) {
   // off must not have the policy run research for them anyway, which it did
   // until this check: the pre-run bypassed the tool group entirely.
   const group = routed && routed.tool !== "none" ? deps.toolGroupFor(routed.tool) : "";
-  if (group && turn.groups && turn.groups[group] !== true) {
+  if (group && turn.groups?.[group] !== true) {
     routed = {
       ...routed,
       tool: "none",
@@ -945,11 +1141,29 @@ async function routeStep(state, io, deps) {
   }
   state.stageMs.route += Date.now() - routeStartedAt;
   state.routed = routed;
-  state.plan = routed?.plan || null;
-
-  const remembered = await deps.cachedVisual(io.env, conversation.id);
-  state.visualVerdict = remembered || routed?.visual || "";
-  if (!remembered) await deps.rememberVisual(io.env, conversation.id, state.visualVerdict);
+  // Native search and tools-off turns still need an answer-shape/evidence
+  // contract. They simply do not ask the router to choose an execution tool.
+  state.plan =
+    routed?.plan ||
+    (typeof deps.planWithoutRouting === "function"
+      ? deps.planWithoutRouting(question.content, turn.context, {
+          images: turn.imageCount || 0,
+          region: turn.region || "",
+          reasoningMode: turn.reasoningMode || "",
+          deepResearch: turn.deepResearch,
+          previousAnswerState: turn.previousAnswerState || null,
+        })
+      : turn.plan);
+  const offeredNames = new Set((turn.tools || []).map((tool) => tool.function?.name).filter(Boolean));
+  if (typeof deps.planWithAvailableTools === "function") {
+    state.plan = deps.planWithAvailableTools(state.plan, offeredNames);
+    // Native search can answer a flight/route in prose, but cannot produce our
+    // structured flight/transit cards without the regular tool loop.
+    if (turn.nativeSearch && ["flight", "route"].includes(state.plan?.presentation?.kind)) {
+      state.plan = deps.planWithAvailableTools(state.plan, new Set());
+    }
+  }
+  state.visualVerdict = routed?.visual || "";
   try {
     await io.env.DB.prepare("UPDATE route_log SET visual = ? WHERE turn_id = ?")
       .bind(state.visualVerdict || "-", String(state.requestId).slice(0, 64))
@@ -958,18 +1172,10 @@ async function routeStep(state, io, deps) {
     // Logging must not break a turn.
   }
   if (state.plan?.evidence?.required && !state.plan?.evidence?.selfEvident) {
-    // The requirement travels with the answer instead of being executed before
-    // it. The writer has the thread and the tools; it decides which source to
-    // consult, and the engine checks afterwards that one was.
-    state.toolSystem +=
-      "\n\nThis answer is checkable. Consult research or web_search before you assert a current, contested or verifiable fact, and cite what you read. If a check cannot be run, say so in the answer instead of presenting it as verified.";
+    state.toolSystem += turn.useTools
+      ? "\n\nThis answer is checkable. Gather research or web_search evidence before the writer asserts a current, contested or verifiable fact. If a check cannot be run, say so rather than presenting it as verified."
+      : "\n\nExternal tools are off for this turn. Answer from the conversation and established knowledge, and clearly qualify any current or contested fact that cannot be checked.";
   }
-  if (state.visualVerdict === "diagram") {
-    state.visualNote =
-      "Where the topic is complex and a diagram would explain it better than paragraphs would, a ```flow block with one step per stage explains it: title, a short detail, and an icon. Where prose already carries it, leave it out.";
-    state.toolSystem = [state.toolSystem, state.visualNote].filter(Boolean).join("\n\n");
-  }
-
   const effectiveTool = routed?.tool;
   const plan = turn.plan;
   // The budget table is the single source of truth. Stacking the plan on top
@@ -1037,7 +1243,7 @@ async function routeStep(state, io, deps) {
   const buildRequest = routed && (routed.tool === "document" || routed.tool === "image");
   // A document request is built by the engine: the model supplies the content,
   // create_document makes the file, and the writer only links it.
-  if (state.plan?.presentation?.kind === "document") {
+  if (state.plan?.presentation?.kind === "document" && documentBuildAllowed(turn)) {
     const document = await buildRequestedDocument(state, io, deps);
     if (document) {
       state.document = document;
@@ -1051,9 +1257,7 @@ async function routeStep(state, io, deps) {
   // A photo answer needs the pictures before the prose, even when the router
   // calls the evidence tool "research".
   const photoRequest =
-    routed?.plan?.presentation?.kind === "photo" ||
-    state.plan?.presentation?.kind === "photo" ||
-    routed?.visual === "photo";
+    state.plan?.presentation?.kind === "photo" || state.plan?.presentation?.kind === "gallery";
   const needsPreRun =
     routed &&
     routed.tool !== "none" &&
@@ -1086,37 +1290,15 @@ async function routeStep(state, io, deps) {
     !turn.nativeSearch &&
     (wantsResearch || (routed?.tool === "none" && evidenceStep && state.plan?.evidence?.required === true));
   if (evidenceUnrun) {
-    await runRoutedTool(state, io, deps, {
+    // Research can use most of a fresh invocation's subrequest ceiling. Run it
+    // in its own alarm after classification/brief opening, never in the same
+    // invocation as those model calls.
+    state.pendingRoutedTool = {
       tool: wantsResearch ? routed.tool : evidenceStep.tool,
       args: wantsResearch ? routed.args || {} : evidenceStep.args || {},
       visual: routed?.visual || "",
-    });
+    };
   }
-  // Direct mode with the globe on: DeepSeek searches inside its own API, but it
-  // returns text and citations only — no images. The picture still has to be
-  // fetched here, or a place/animal answer has nothing to show.
-  if (turn.nativeSearch) {
-    try {
-      const pictures = await deps.executeTool(
-        io.env,
-        "image_search",
-        { query: question.content.slice(0, 200), count: 8 },
-        { conversationId: turn.conversation.id, onTrace: traceHook(state) },
-      );
-      const text = String(pictures || "").trim();
-      if (text && !/^No images found/i.test(text)) {
-        state.evidenceText += `\n${text}`;
-        state.thread = [
-          ...state.thread,
-          { role: "user", content: `Photographs available for this question:\n\n${text}` },
-        ];
-        state.toolsUsed.push({ name: "image_search", ok: true });
-      }
-    } catch {
-      // A picture search failing must not fail the turn.
-    }
-  }
-
   // Toolkits, exactly as the one-invocation path composes them.
   const TOOLKIT = deps.toolkit;
   const ACTION_TOOLS = deps.actionTools;
@@ -1138,10 +1320,9 @@ async function routeStep(state, io, deps) {
         // hint names something it cannot call.
         ...(Array.isArray(state.plan?.tools?.allow)
           ? state.plan.tools.allow
-          : Array.isArray(routed.delegate)
+          : Array.isArray(routed?.delegate)
             ? routed.delegate
             : []),
-        ...(state.visualVerdict === "photo" ? ["image_search"] : []),
         // Whatever the plan says it will run. A photo presentation plans an
         // image_search step, and without its tool on this list the engine
         // skipped the step and the answer came back as text.
@@ -1149,6 +1330,10 @@ async function routeStep(state, io, deps) {
         ...forced,
       ])
     : new Set([...turn.tools.map((tool) => tool.function?.name).filter(Boolean), ...forced]);
+  // Permissions are the intersection of policy, presentation and the schemas
+  // actually offered to this request. A stale route step can never add a tool
+  // back after its group was rejected.
+  for (const name of [...allowed]) if (!offeredNames.has(name)) allowed.delete(name);
   // A denial is a tool that must not run for this turn, even though the group
   // offers it: a chart request does not need a code runner to add up numbers
   // that are already known.
@@ -1160,9 +1345,125 @@ async function routeStep(state, io, deps) {
         : [],
   );
   for (const name of denied) allowed.delete(name);
+  // The presentation plan is a ceiling for visual tools, not merely a request
+  // to add the ones it needs. A text turn cannot quietly become a stock-photo
+  // turn because image_search belongs to the enabled Web group.
+  const kind = state.plan?.presentation?.kind;
+  const forbiddenVisual = new Set(state.plan?.presentation?.forbiddenTools || []);
+  if (kind === "text" || kind === "diagram" || kind === "chart" || kind === "infographic") {
+    for (const name of ["image_search", "generate_image", "edit_image", "show_map"]) forbiddenVisual.add(name);
+  } else if (kind === "photo" || kind === "gallery") {
+    forbiddenVisual.add("generate_image");
+    forbiddenVisual.add("edit_image");
+  } else if (kind === "image") {
+    forbiddenVisual.add("image_search");
+  }
+  for (const name of forbiddenVisual) allowed.delete(name);
   state.allowed = [...allowed];
+  // Inject policy hints only after permissions are known, so a disabled or
+  // denied tool cannot leave an instruction to call it.
+  const routeHint = routeHintFor(state, turn);
+  if (routeHint) state.toolSystem = [state.toolSystem, routeHint].filter(Boolean).join("\n\n");
   offerPhotographs(state);
+  // Native search skips the router, but an explicit photo/gallery request still
+  // gets its planned image. Text-only native searches never fetch stock photos.
+  if (turn.nativeSearch) {
+    const photoStep = (state.plan?.steps || []).find((entry) => entry.tool === "image_search");
+    if (photoStep) await ensurePhotoEvidence(state, io, deps, photoStep.args || {});
+    // DeepSeek's native payload cannot call our map/image schemas. Execute those
+    // explicit actions through the regular tool path before the native writer.
+    if (["map", "image"].includes(state.plan?.presentation?.kind)) {
+      const actionTools = (state.plan.presentation.allowedTools || []).filter((tool) => state.allowed.includes(tool));
+      let actionTool = actionTools[0];
+      let args = state.plan.presentation.kind === "map" ? { place: question.content } : { prompt: question.content };
+      if (state.plan.presentation.kind === "image") {
+        const editAsk = state.plan.presentation.imageAction === "edit";
+        const attached = turn.question?.images?.[0] || "";
+        const contextImage = [...(turn.context || [])].reverse().map((message) => String(message.content || "")).find((text) => /!\[[^\]]*\]\((?:https?:\/\/|\/media\/)/i.test(text));
+        const source = attached || String(contextImage?.match(/!\[[^\]]*\]\(((?:https?:\/\/|\/media\/)[^)]+)\)/i)?.[1] || "");
+        if (editAsk && source && actionTools.includes("edit_image")) {
+          actionTool = "edit_image";
+          args = { image: source, prompt: question.content };
+        } else if (editAsk && !source) {
+          actionTool = "";
+        } else {
+          actionTool = actionTools.find((tool) => tool === "generate_image") || "";
+        }
+      }
+      if (actionTool) await runRoutedTool(state, io, deps, { tool: actionTool, args, visual: "" });
+    }
+  }
 
+  state.phase = state.pendingRoutedTool ? "route_tool" : "gather";
+  return {};
+}
+
+function photoSearchArgs(state, args = {}, kind = "photo") {
+  const asked = String(state.turn?.question?.content || "");
+  const current = /\b(current|now|today|incumbent|who is|who's|present)\b/i.test(asked);
+  const pageTitle = String(state.evidenceText || "").match(/--- https?:\/\/\S+ \(([^)]+)\) ---/)?.[1] || "";
+  const focus = pageTitle || asked;
+  let query = String(args.query || asked).slice(0, 200);
+  if (current && !/\b(?:19|20)\d{2}\b/.test(query) && !/\bcurrent\b/i.test(query)) {
+    query = `${query} current ${new Date().getFullYear()}`.slice(0, 200);
+  }
+  return {
+    query,
+    focus,
+    current,
+    count: kind === "gallery" ? 6 : Math.max(4, Number(args.count) || 1),
+  };
+}
+
+/** Fetch a planned photograph exactly once, whichever path asks first. */
+async function ensurePhotoEvidence(state, io, deps, args = {}) {
+  const kind = state.plan?.presentation?.kind;
+  if (state.photoStarted || (kind !== "photo" && kind !== "gallery")) return false;
+  if ((state.plan?.tools?.deny || []).includes("image_search")) return false;
+  if (state.turn?.groups?.web !== true) return false;
+  const offered = new Set((state.turn?.tools || []).map((tool) => tool.function?.name).filter(Boolean));
+  if (!offered.has("image_search")) return false;
+  state.photoStarted = true;
+  const step = (state.plan?.steps || []).find((entry) => entry.tool === "image_search");
+  const imageArgs = photoSearchArgs(state, { ...(step?.args || {}), ...args }, kind);
+  if (state.subrequests + 1 > state.limits.subrequests - (io.stepped === true ? 1 : 2)) return false;
+  state.subrequests += 1;
+  state.executed += 1;
+  state.toolCallsUsed = state.executed;
+  try {
+    io.send({ type: "status", text: deps.TOOL_STATUS.image_search || "Finding photographs…" });
+    const started = Date.now();
+    const content = String(await deps.executeTool(io.env, "image_search", imageArgs, {
+      webProvider: state.turn.webProvider,
+      conversationId: state.turn.conversation.id,
+      onTrace: traceHook(state),
+    }) || "").trim();
+    state.stageMs.tools += Date.now() - started;
+    state.toolsUsed.push({ name: "image_search", ok: true, args: imageArgs });
+    state.counts.image_search = (state.counts.image_search || 0) + 1;
+    collectPhotoBlocks(state, imageArgs.query, content);
+    appendEvidence(state, content);
+    state.thread.push({
+      role: "user",
+      content: `Photographs available for this question:\n\n${deps.wrapUntrusted("image_search", content)}`,
+    });
+    deps.searchResultFrames(io.send, "image_search", imageArgs, content);
+    offerPhotographs(state);
+    return true;
+  } catch (error) {
+    state.toolsUsed.push({
+      name: "image_search",
+      ok: false,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return false;
+  }
+}
+
+async function runPendingRoutedTool(state, io, deps) {
+  const routed = state.pendingRoutedTool;
+  state.pendingRoutedTool = null;
+  if (routed) await runRoutedTool(state, io, deps, routed);
   state.phase = "gather";
   return {};
 }
@@ -1190,15 +1491,15 @@ async function runRoutedTool(state, io, deps, routed) {
         ask.length > 400
           ? (ask.match(/[^?\n]{10,200}\?/g) || []).pop() || ask.slice(-200)
           : ask;
+      const thorough =
+        turn.deepResearch === true || turn.reasoningMode === "high" || turn.reasoningMode === "max";
       routedArgs = {
         ...raw,
         query: first(raw.query, raw.q, raw.input, raw.search, lastQuestion).slice(0, 300),
-        // The plan decides how many pages this check is worth: one for a
-        // default check, three normally, four on a deep turn. The engine used
-        // to hardcode 3 and silently ignore the plan's budget.
-        pages:
-          Number(raw.pages) > 0 ? Math.min(Number(raw.pages), 4) : turn.deepResearch ? 4 : 3,
-        deep: turn.deepResearch,
+        // Auto gets three pages; Deep Think/Deep Research gets five. The research
+        // tool raises this further when sub-questions need one page each.
+        pages: Number(raw.pages) > 0 ? Math.min(Number(raw.pages), 5) : thorough ? 5 : 3,
+        deep: thorough,
         visual: routed.visual || "",
       };
     } else if (routed.tool === "wolfram") {
@@ -1246,6 +1547,9 @@ async function runRoutedTool(state, io, deps, routed) {
         to: first(raw.to, raw.destination, raw.end),
       };
     }
+    if (routed.tool === "image_search") {
+      routedArgs = photoSearchArgs(state, routedArgs, state.plan?.presentation?.kind || "photo");
+    }
     if (routed.tool === "research" || routed.tool === "web_search") {
       io.send({
         type: "status",
@@ -1258,6 +1562,19 @@ async function runRoutedTool(state, io, deps, routed) {
         : false;
     let evidence = null;
     if (!missing) {
+      const thorough = turn.deepResearch === true || turn.reasoningMode === "high" || turn.reasoningMode === "max";
+      const cost = deps.toolCost(routed.tool, { deep: thorough, pages: routedArgs.pages, queries: routedArgs.queries });
+      if (state.subrequests + cost > state.limits.subrequests - (io.stepped === true ? 1 : 2)) {
+        pushEvent(state.trace, { kind: "note", note: `${routed.tool} skipped for request budget` });
+        return;
+      }
+      state.subrequests += cost;
+      state.executed += 1;
+      state.toolCallsUsed = state.executed;
+      state.seen.push(typeof deps.toolSignature === "function"
+        ? deps.toolSignature({ function: { name: routed.tool, arguments: JSON.stringify(routedArgs) } })
+        : `${routed.tool}:${JSON.stringify(routedArgs)}`);
+      if (routed.tool === "image_search") state.photoStarted = true;
       const toolStartedAt = Date.now();
       evidence = await deps.executeTool(io.env, routed.tool, routedArgs, {
         webProvider: turn.webProvider,
@@ -1277,15 +1594,19 @@ async function runRoutedTool(state, io, deps, routed) {
         {
           role: "user",
           // The marker line (TRANSITBLOCK/FLIGHTBLOCK/…) is for the renderer, not
-          // the writer. Unleaned, the model copied the JSON into its answer.
-          content: `Evidence gathered for this question. Use it, and do not repeat the same lookup:\n\n${cleanEvidence(deps, text)}`,
+          // the writer. Research packets are reordered so full pages survive the
+          // untrusted-content cap instead of being cut behind search snippets.
+          content:
+            routed.tool === "research" || routed.tool === "web_search"
+              ? deps.wrapUntrusted(routed.tool, evidenceForContext(cleanEvidence(deps, text)))
+              : `Evidence gathered for this question. Use it, and do not repeat the same lookup:\n\n${cleanEvidence(deps, text)}`,
         },
       ];
       if (routed.tool === "research" || routed.tool === "web_search") {
         state.counts.web_search += 1;
         state.preSearched = !turn.deepResearch;
       }
-      state.evidenceText += `\n${text}`;
+      appendEvidence(state, text);
       deps.searchResultFrames(io.send, routed.tool, routedArgs, text);
       addMapBlock(state, text);
       // A Gmail result is full of unsubscribe and tracking links; collecting
@@ -1296,47 +1617,18 @@ async function runRoutedTool(state, io, deps, routed) {
         addSources(state, text);
         attachEvidenceBrief(state, deps);
       }
-      const packetImages = (
-        text.match(/https?:\/\/[^\s)"']+\.(?:jpe?g|png|webp|gif)/gi) || []
-      ).length;
       if (routed.tool === "wolfram") state.counts.wolfram = 1;
       if (routed.tool === "read_url") state.counts.read_url += 1;
       if (routed.tool === "show_map") state.counts.show_map += 1;
       if (routed.tool === "image_search") state.counts.image_search += 1;
-      state.toolsUsed.push({ name: routed.tool, ok: true, args: routed.args || {} });
+      state.toolsUsed.push({ name: routed.tool, ok: true, args: routedArgs });
       noteDigest(state, routed.tool, routedArgs, text);
-      // The router said a photograph would help, so fetch real ones now. The
-      // model still decides whether to show one; without URLs it cannot.
-      if (
-        (routed.tool === "research" || routed.tool === "web_search") &&
-        // Pictures are for a question about a physical thing, never a default
-        // tax on every search: they added seconds to news and reputation turns.
-        (state.plan?.presentation?.kind === "photo" || state.visualVerdict === "photo") &&
-        !(state.plan?.tools?.deny || []).includes("image_search") &&
-        state.counts.image_search < state.limits.images
-      ) {
-        try {
-          const pictures = await deps.executeTool(
-            io.env,
-            "image_search",
-            { query: routedArgs.query || question.content, count: 8 },
-            { conversationId: turn.conversation.id, onTrace: traceHook(state) },
-          );
-          const text = String(pictures || "").trim();
-          if (text) {
-            state.counts.image_search += 1;
-            state.evidenceText += `\n${text}`;
-            // The URLs have to reach the model, not just the bookkeeping:
-            // a note saying photographs exist is useless without them.
-            state.thread = [
-              ...state.thread,
-              { role: "user", content: `Photographs available for this question:\n\n${text}` },
-            ];
-            state.toolsUsed.push({ name: "image_search", ok: true });
-          }
-        } catch {
-          // A picture search failing must not fail the turn.
-        }
+      if (routed.tool === "image_search") {
+        collectPhotoBlocks(state, String(routedArgs.query || ""), text);
+        offerPhotographs(state);
+      }
+      if (routed.tool === "research" || routed.tool === "web_search") {
+        await ensurePhotoEvidence(state, io, deps, routedArgs);
       }
     }
   } catch (error) {
@@ -1377,7 +1669,7 @@ async function gatherStep(state, io, deps) {
         const content = await deps.executeTool(io.env, verifyStep.tool, verifyStep.args, {
           webProvider: turn.webProvider,
           conversationId: turn.conversation.id,
-          deep: false,
+          deep: turn.deepResearch === true || turn.reasoningMode === "high" || turn.reasoningMode === "max",
           onTrace: traceHook(state),
         });
         state.stageMs.tools += Date.now() - started;
@@ -1386,14 +1678,19 @@ async function gatherStep(state, io, deps) {
         // The evidence is in hand; offering the same search again invited a
         // duplicate research round that added seconds for nothing.
         if (verifyStep.tool === "research" || verifyStep.tool === "web_search") {
+          state.counts.web_search += 1;
           state.allowed = (state.allowed || []).filter(
             (tool) => tool !== "research" && tool !== "web_search",
           );
         }
-        state.evidenceText += `\n${content}`;
+        if (verifyStep.tool === "read_url") state.counts.read_url += 1;
+        appendEvidence(state, content);
         state.thread.push({
           role: "user",
-          content: `Verification evidence:\n\n${cleanEvidence(deps, content)}`,
+          content:
+            verifyStep.tool === "research" || verifyStep.tool === "web_search"
+              ? deps.wrapUntrusted(verifyStep.tool, evidenceForContext(cleanEvidence(deps, content)))
+              : `Verification evidence:\n\n${cleanEvidence(deps, content)}`,
         });
         try {
           addSources(state, content);
@@ -1413,40 +1710,10 @@ async function gatherStep(state, io, deps) {
     }
   }
 
-  // Presentation is a plan step, not a writer preference. When the plan says
-  // the answer needs photographs, fetch them before the writer is asked, so a
-  // landmark cannot come back as text because the model forgot to call a tool.
-  if (state.plan?.presentation?.kind === "photo" && !state.photoStarted) {
-    state.photoStarted = true;
-    const step = (state.plan.steps || []).find((entry) => entry.tool === "image_search");
-    const offered = new Set(turn.tools.map((tool) => tool.function?.name).filter(Boolean));
-    if (step && offered.has("image_search")) {
-      io.send({ type: "status", text: deps.TOOL_STATUS.image_search || "Finding photographs…" });
-      const started = Date.now();
-      try {
-        const content = await deps.executeTool(io.env, "image_search", step.args, {
-          webProvider: turn.webProvider,
-          conversationId: turn.conversation.id,
-          onTrace: traceHook(state),
-        });
-        state.stageMs.tools += Date.now() - started;
-        state.toolsUsed.push({ name: "image_search", ok: true });
-        state.counts.image_search = (state.counts.image_search || 0) + 1;
-        collectPhotoBlocks(state, String(step.args?.query || ""), content);
-        state.evidenceText += `\n${content}`;
-        state.thread.push({ role: "user", content: `Photographs available for this question:\n\n${content}` });
-        deps.searchResultFrames(io.send, "image_search", step.args, content);
-        offerPhotographs(state);
-      } catch (error) {
-        state.stageMs.tools += Date.now() - started;
-        state.toolsUsed.push({
-          name: "image_search",
-          ok: false,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
-    }
-  }
+  // Presentation is a plan step, not a writer preference. The same helper is
+  // used by routed research and gather, so a photo turn searches at most once.
+  const photoStep = (state.plan?.steps || []).find((entry) => entry.tool === "image_search");
+  if (photoStep) await ensurePhotoEvidence(state, io, deps, photoStep.args || {});
 
   state.gatherStage ||= "model";
   if (state.gatherStage === "model") return gatherModel(state, io, deps);
@@ -1491,16 +1758,39 @@ async function gatherModel(state, io, deps) {
     return {};
   }
 
+  // A routed research packet already contains full pages. Asking the research
+  // model to "gather" again produced a complete discarded draft on many turns;
+  // the writer can still run a bounded gap round if it finds a real omission.
+  if (
+    state.round === 0 &&
+    state.preSearched &&
+    state.sources.length > 0 &&
+    (state.evidencePages || []).length > 0 &&
+    !(state.plan?.tools?.allow || []).some((tool) => !["research", "web_search", "read_url"].includes(tool))
+  ) {
+    pushEvent(state.trace, { kind: "note", note: "pre-run evidence sufficient; skipped redundant gather draft" });
+    state.phase = "write";
+    return {};
+  }
+
   // The policy can forbid tools for this turn (a pasted form, for example):
   // the writer then answers from the conversation and its own knowledge only.
+  if (state.routed?.noTools) {
+    state.phase = "write";
+    return {};
+  }
   const offered =
     state.routed?.noTools || state.routed?.answerFrom === "conversation"
       ? []
       : toolsForRound(state, turn.tools);
+  if (offered.length === 0) {
+    state.phase = "write";
+    return {};
+  }
   const modelStartedAt = Date.now();
   // Tool rounds use the non-streaming call: it returns the complete tool calls
-  // in one message, which is what the round needs. When the model answers here
-  // instead, the text is revealed progressively below.
+  // in one message. Any prose returned without a call is discarded below; the
+  // selected writer streams the final answer in the next step.
   const result = await deps.callProvider({
     provider: turn.provider,
     // Tool rounds use the research model; the final prose uses the writer.
@@ -1517,27 +1807,16 @@ async function gatherModel(state, io, deps) {
     signal: io.signal,
   });
   state.stageMs.model += Date.now() - modelStartedAt;
-  state.subrequests += 1;
   addUsage(state, result.usage);
 
   if (result.toolCalls.length === 0) {
-    const cleaned = deps.stripToolText(result.text);
-    // The research model may answer here, but the answer belongs to the writer.
-    // When the two are different, drop this prose and let the writer compose
-    // from the same thread — otherwise choosing GPT-OSS (or Haiku) as the
-    // writer changed nothing, because the research model had already written.
-    const writerIsDifferent =
-      Boolean(turn.writerModel) && turn.writerModel !== (turn.researchModel || turn.modelForTurn);
-    // Nothing but a written-out call, or nothing at all: the writer asks for
-    // prose below. (The one-invocation path has an unreachable branch here that
-    // re-asked the model with CONTINUE_PROMPT; it never ran, so it is not
-    // reproduced.)
-    if (cleaned && !writerIsDifferent) {
-      state.answer = {
-        ...result,
-        text: deps.stripInstructionEcho ? deps.stripInstructionEcho(cleaned) : cleaned,
-      };
+    // A gather round may decide that no more tools are needed. Its prose is not
+    // the answer: accepting it here skipped the selected writer, final prompt,
+    // evidence assessment, gap rounds and length continuations on 42% of turns.
+    if (String(result.text || "").trim()) {
+      pushEvent(state.trace, { kind: "note", note: "gather prose discarded; writer step owns the answer" });
     }
+    state.answer = null;
     state.phase = "write";
     return {};
   }
@@ -1556,7 +1835,6 @@ async function gatherModel(state, io, deps) {
     return {};
   }
 
-  state.subrequests += calls.length;
   // DeepSeek's thinking mode rejects the next round unless the trace that
   // produced these tool calls comes back with them.
   state.thread = [
@@ -1601,10 +1879,18 @@ async function gatherModel(state, io, deps) {
     if (name === "web_search" || name === "research") {
       // The model often leaves the optional goal empty; the user's question is
       // exactly what Exa's objective ranking wants, so pass it rather than
-      // searching on keywords alone.
-      if (!args.objective) {
-        args = { ...args, objective: String(turn.question.content || "").slice(0, 300) };
-      }
+      // searching on keywords alone. Deep Think buys deeper evidence here too.
+      const thorough = turn.deepResearch === true || turn.reasoningMode === "high" || turn.reasoningMode === "max";
+      args = {
+        ...args,
+        objective: args.objective || String(turn.question.content || "").slice(0, 300),
+        ...(name === "research"
+          ? {
+              pages: Number(args.pages) > 0 ? Math.min(Number(args.pages), 5) : thorough ? 5 : 3,
+              deep: thorough,
+            }
+          : {}),
+      };
     }
     if (name === "flight") {
       args = {
@@ -1615,25 +1901,32 @@ async function gatherModel(state, io, deps) {
         date: String(args.date || deps.flightDateFor(turn.question.content)).slice(0, 10),
       };
     }
-    state.seen.push(deps.toolSignature(call));
-    state.executed += 1;
-    state.toolCallsUsed = state.executed;
+    const signature = deps.toolSignature(call);
     const entry = { call, name, args, content: "", ok: true, error: "", run: false };
     // A research call opens several pages, so it is priced as more than one
     // subrequest: without this a deep turn ran past the platform's limit.
-    const cost = deps.toolCost(name, { deep: turn.deepResearch });
-    if (state.subrequests + cost > limits.subrequests - 2) {
+    const cost = deps.toolCost(name, {
+      deep: turn.deepResearch === true || turn.reasoningMode === "high" || turn.reasoningMode === "max",
+      pages: args.pages,
+      queries: args.queries,
+    });
+    if (state.subrequests + cost > limits.subrequests - (io.stepped === true ? 1 : 2)) {
       // This is the platform ceiling for one invocation, not a product quota:
       // the turn continues in the next step with a fresh budget.
       entry.content =
         "This step's request budget is used. The tool result will be available in the next step; continue from there rather than guessing.";
+      entry.skipped = true;
     } else {
       state.subrequests += cost;
+      state.seen.push(signature);
+      state.executed += 1;
+      state.toolCallsUsed = state.executed;
       if (name === "web_search" || name === "research") state.counts.web_search += 1;
       if (name === "image_search") state.counts.image_search += 1;
       if (name === "show_map") state.counts.show_map += 1;
       if (name === "read_url") state.counts.read_url += 1;
       if (name === "wolfram") state.counts.wolfram += 1;
+      if (name === "image_search") state.photoStarted = true;
       entry.run = true;
     }
     prepared.push(entry);
@@ -1702,8 +1995,10 @@ async function gatherSettle(state, io, deps) {
   state.pendingCalls = [];
   for (const entry of prepared) {
     const { call, name, content } = entry;
-    if (entry.refused) {
-      // The call was not permitted, so it is not part of the answer's usage.
+    if (entry.refused || entry.skipped) {
+      // The call was not permitted or did not fit this invocation, so it is not
+      // part of the answer's successful tool usage.
+      if (entry.skipped) pushEvent(state.trace, { kind: "note", note: `${name} skipped for request budget` });
       state.thread.push({
         role: "tool",
         tool_call_id: call.id,
@@ -1721,21 +2016,216 @@ async function gatherSettle(state, io, deps) {
     }
     if (WEB_SOURCE_TOOLS.has(name)) {
       addSources(state, content);
-      state.evidenceText += `\n${content || ""}`;
+      appendEvidence(state, content);
     }
     attachEvidenceBrief(state, deps);
     if (entry.run) deps.searchResultFrames(io.send, name, entry.args, content);
     offerPhotographs(state);
+    const contextText =
+      name === "research" || name === "web_search"
+        ? evidenceForContext(cleanEvidence(deps, content || "(no output)"))
+        : cleanEvidence(deps, content || "(no output)");
     state.thread.push({
       role: "tool",
       tool_call_id: call.id,
-      content: deps.wrapUntrusted(name, cleanEvidence(deps, content || "(no output)")),
+      content: deps.wrapUntrusted(name, contextText),
     });
   }
   io.send({ type: "status", text: "Reasoning…" });
   state.round += 1;
   state.gatherStage = "model";
   return {};
+}
+
+/** Server-side ceiling: the client renders cards, but the plan decides them. */
+export function sanitizePresentation(text, plan) {
+  const kind = plan?.presentation?.kind || "text";
+  const defaults = {
+    text: [],
+    photo: ["place"],
+    gallery: ["place", "gallery"],
+    diagram: ["flow", "architecture", "mermaid"],
+    chart: ["chart"],
+    map: ["map"],
+    flight: ["flight"],
+    route: ["transit"],
+    transit: ["transit"],
+    infographic: ["infographic"],
+    image: [],
+    document: [],
+  };
+  const allowed = new Set(Array.isArray(plan?.presentation?.allowedCards) ? plan.presentation.allowedCards : defaults[kind] || []);
+  let out = String(text || "").replace(
+    /```([A-Za-z][\w-]*)?[^\S\r\n]*\r?\n([\s\S]*?)```/g,
+    (block, language, body) => {
+      const kind = cardKindForFence(language || "", body);
+      return kind && !allowed.has(kind) ? "" : block;
+    },
+  );
+  if (kind === "text" || kind === "diagram" || kind === "chart" || kind === "infographic") {
+    out = out.replace(/!\[[^\]]*\]\([^)]*\)/g, "").replace(/\n{3,}/g, "\n\n");
+  }
+  return out.trim();
+}
+
+function presentationNoteFor(plan, state = null) {
+  const kind = plan?.presentation?.kind || "text";
+  if (kind === "text") {
+    return "Presentation: this is a text answer. Do not use photographs, galleries, maps or other visual cards. Markdown headings, lists, tables and ordinary code blocks are welcome when they make the answer clearer.";
+  }
+  if (kind === "photo") {
+    const available = Boolean(state?.photoBlocks?.length || /https?:\/\/[^\s)"']+\.(?:jpe?g|png|webp)/i.test(state?.evidenceText || ""));
+    return available
+      ? "Presentation: the user asked for a photograph. Use the one supplied photograph once (a place card or inline image). Do not create or request a gallery and do not search for more images."
+      : "Presentation: the user asked for a photograph, but no photograph could be fetched. Say that briefly; do not invent an image or a gallery.";
+  }
+  if (kind === "gallery") {
+    const available = Boolean(state?.photoBlocks?.length || /https?:\/\/[^\s)"']+\.(?:jpe?g|png|webp)/i.test(state?.evidenceText || ""));
+    return available
+      ? "Presentation: the user explicitly asked for multiple photographs. Use the supplied gallery; do not add unrelated stock images or search for more."
+      : "Presentation: the user asked for multiple photographs, but they could not be fetched. Say so briefly; do not invent a gallery.";
+  }
+  if (kind === "diagram" || kind === "infographic") {
+    return `Presentation: the user asked for a ${kind}. Include the planned ${kind === "diagram" ? "flow/architecture" : "infographic"} card and explain it briefly in prose.`;
+  }
+  if (kind === "chart") return "Presentation: include the planned chart card and state what the numbers mean.";
+  if (kind === "map") {
+    return state?.mapBlocks?.length
+      ? "Presentation: include the supplied map and add only the practical context it cannot show."
+      : "Presentation: no map has been supplied. If a map tool is available, call it once for the requested place; otherwise say briefly that the map is unavailable. Never invent coordinates or a map link.";
+  }
+  if (kind === "image") {
+    const available = Boolean(state?.turn?.generatedImageUrl || state?.toolsUsed?.some((tool) => tool.ok !== false && ["generate_image", "edit_image"].includes(tool.name)));
+    return available
+      ? "Presentation: the requested generated/edited image is already supplied. Link or show it; do not replace it with stock photography."
+      : "Presentation: no generated image exists yet. If an image tool is available, call it once for the requested picture; otherwise say it cannot be produced. Never invent an image URL or substitute a stock photo.";
+  }
+  if (kind === "document") {
+    return state?.document
+      ? "Presentation: link the prepared document and summarize it briefly; do not repeat the whole file in chat."
+      : "Presentation: no document has been built. If a document tool is available and the attachment is readable, call it once; otherwise say the file cannot be produced. Never invent a download link.";
+  }
+  if (kind === "flight" || kind === "route") {
+    const available = kind === "flight" ? Boolean(state?.flightBlocks?.length) : Boolean(state?.transitBlocks?.length);
+    return available
+      ? `Presentation: the planned ${kind} card is already drawn above the prose. Do not repeat its fields.`
+      : `Presentation: the ${kind} lookup did not produce a card. Say what could not be confirmed; do not invent times, routes, gates or status.`;
+  }
+  return `Presentation: follow the planned ${kind} card and keep the prose focused on what the card cannot show.`;
+}
+
+function proseNoteFor(plan) {
+  const prose = plan?.prose || {};
+  const depth = prose.depth || (prose.targetWords >= 1200 ? "detailed" : "standard");
+  const target = Number(prose.targetWords || prose.maxWords || 0);
+  const structure = Array.isArray(prose.structure) ? prose.structure.filter(Boolean) : [];
+  const lines = [
+    `Answer depth: ${depth}.`,
+    target > 0
+      ? `Aim for about ${target.toLocaleString("en-US")} words when the evidence supports it. This is a coverage target, not permission to pad or invent.`
+      : "Be complete but proportionate: a lookup needs only the useful context; an explanation needs reasoning and a concrete example.",
+  ];
+  if (structure.length > 0) lines.push(`Cover these parts in order: ${structure.join(" → ")}.`);
+  const coverage = Array.isArray(prose.coverage) ? prose.coverage.filter(Boolean) : [];
+  if (coverage.length > 0 && coverage.join("|") !== structure.join("|")) {
+    lines.push(`Explicitly cover: ${coverage.join(", ")}.`);
+  }
+  if (Number(prose.minWords || 0) > 0) {
+    lines.push(`Do not stop before roughly ${Number(prose.minWords).toLocaleString("en-US")} words unless the evidence genuinely cannot support more; say what is missing rather than padding.`);
+  }
+  if (depth === "exhaustive") {
+    lines.push("Leave no material sub-question unanswered. Include caveats, alternatives and implementation details where they change the reader's decision.");
+  } else if (depth === "detailed") {
+    lines.push("Develop each section with specifics, trade-offs and examples; do not compress the answer into a short summary.");
+  }
+  if (plan?.longForm === "story") {
+    lines.push("Tell the full story act by act through the ending and what it means. Do not invent plot details that the evidence does not verify.");
+  }
+  if (plan?.longForm === "advisory") {
+    lines.push("For every named option, explain what it does, its cost, constraints and fit for this reader before giving a recommendation.");
+  }
+  return lines.join(" ");
+}
+
+/** Final-writer prompt, built once in outer scope so corrections can reuse it. */
+function buildWriterSystem(state, turn, deps, { writerProvider, briefPlan, cardNote = "" } = {}) {
+  let assessment;
+  try {
+    assessment = deps.assessEvidence(state.plan?.evidence, evidenceSources(state));
+  } catch {
+    assessment = null;
+  }
+  state.evidenceAssessment = assessment;
+  let brief = "";
+  try {
+    brief = deps.evidenceBrief(state.plan?.evidence, assessment);
+  } catch {
+    brief = "";
+  }
+  const evidenceNote = brief ? `\n\n${brief}` : "";
+  const briefContract = !briefPlan
+    ? ""
+    : typeof deps.briefSectionSystem === "function"
+      ? `\n\n${deps.briefSectionSystem(briefPlan)}`
+      : typeof deps.briefNote === "function"
+        ? `\n\n${deps.briefNote(briefPlan)}`
+        : "";
+  const depth = state.plan?.prose?.depth || "standard";
+  const compactNote =
+    state.routed?.answerFrom === "conversation" &&
+    !briefPlan &&
+    !["detailed", "exhaustive"].includes(depth) &&
+    !state.plan?.longForm
+      ? "\n\nThis recalls or summarizes material already in the conversation. Keep it compact and useful; do not announce a search or pad it into an essay."
+      : "";
+  const writerNoTools = state.routed?.noTools === true || state.plan?.intent === "form";
+  const citationNote =
+    citationNoteFor(state) ||
+    (turn.nativeSearch && !writerNoTools
+      ? "\n\nCite facts from the web search with small [n] markers in the order the results are returned. Do not paste raw URLs or add a Sources section; the engine appends the numbered list."
+      : "");
+  if (citationNote) pushEvent(state.trace, { kind: "note", note: `citation list: ${state.sources.length} sources` });
+  const shapeNote = `\n\n${proseNoteFor(state.plan)}`;
+  const presentationNote = `\n\n${presentationNoteFor(state.plan, state)}`;
+  const evidenceRequirement =
+    state.plan?.evidence?.required && !state.plan?.evidence?.selfEvident
+      ? "\n\nGround checkable claims in the supplied evidence and cite them. If evidence is missing or contradictory, say so plainly."
+      : "";
+  const hint = routeHintFor(state, turn);
+  const routeHint = hint ? `\n\n${hint}` : "";
+  const writerToolPolicy = writerNoTools
+    ? "\n\nThis turn is a form or policy no-tools answer. Write from the conversation and established knowledge only; do not call or announce any tool."
+    : turn.nativeSearch
+      ? "\n\nUse the provider's web search first, then write the answer from its results. Do not fetch stock photographs."
+      : turn.useTools && writerProvider !== "groq"
+      ? "\n\nWrite the final answer now from the gathered evidence. You may call a provided tool only for a material evidence gap; otherwise call no tool. Markdown structure and planned cards are allowed. Never emit tool-call XML or a code block as a substitute for prose."
+      : turn.useTools
+        ? "\n\nWrite the final answer now from the gathered evidence. This writer has no tools; do not announce or invent a lookup. Markdown structure and planned cards are allowed."
+        : "\n\nExternal tools are off. Write the answer from the conversation and established knowledge; qualify facts that cannot be checked.";
+  const toolGuide =
+    turn.useTools && !writerNoTools && !turn.nativeSearch && writerProvider !== "groq"
+      ? `\n\n${deps.toolInstructions(turn.groups, { imageReady: Boolean(turn.generatedImageUrl) })}`
+      : "";
+  const base = writerProvider === "groq"
+    ? turn.contextText || ""
+    : [turn.contextText || "", turn.systemText || ""].filter(Boolean).join("\n\n");
+  return [
+    base,
+    toolGuide,
+    cardNote,
+    writerToolPolicy,
+    routeHint,
+    evidenceRequirement,
+    shapeNote,
+    presentationNote,
+    briefContract,
+    compactNote,
+    evidenceNote,
+    citationNote,
+  ]
+    .filter(Boolean)
+    .join("\n\n")
+    .trim();
 }
 
 async function writeStep(state, io, deps) {
@@ -1818,6 +2308,14 @@ async function writeStep(state, io, deps) {
       io.send({ type: "delta", text: shown });
     }
   };
+  // The writer contract is outer-scope: every correction and continuation uses
+  // the same system, and no path can silently fall back to the gather prompt.
+  const cardNote = state.flightBlocks?.length
+    ? "A flight card with the flight number, status, times, terminals, gates and live position is already drawn ABOVE your text. Do not repeat any of those facts, and do not rebuild the flight in a table. Write at most 40 words, in two sentences: what changed, and what the reader should do."
+    : state.transitBlocks?.length
+      ? "A route card with every leg, line, fare and duration is already drawn ABOVE your text. Do not repeat the legs, the lines, the fare or the total time. Write at most 25 words, one sentence, and only if it adds what the card cannot show, such as which exit to use."
+      : "";
+  let writerSystem = buildWriterSystem(state, turn, deps, { writerProvider, briefPlan, cardNote });
 
   try {
     if (answer) {
@@ -1827,67 +2325,6 @@ async function writeStep(state, io, deps) {
         await revealText(answer.text);
       }
     } else {
-      // The writer does not see the card: the engine appends it after the text.
-      // Told nothing, it writes the whole answer again as prose, which is the
-      // long wordy open the card is supposed to replace.
-      const cardNote = state.flightBlocks?.length
-        ? "A flight card with the flight number, status, times, terminals, gates and live position is already drawn ABOVE your text. Do not repeat any of those facts, and do not rebuild the flight in a table. Write at most 40 words, in two sentences: what changed, and what the reader should do."
-        : state.transitBlocks?.length
-          ? "A route card with every leg, line, fare and duration is already drawn ABOVE your text. Do not repeat the legs, the lines, the fare or the total time. Write at most 25 words, one sentence, and only if it adds what the card cannot show, such as which exit to use."
-          : "";
-      // Evidence assessment is part of composing, not an afterthought: the
-      // writer is told how strong the evidence is before it writes a verdict.
-      const assessment = deps.assessEvidence(state.plan?.evidence, state.sources);
-      state.evidenceAssessment = assessment;
-      const brief = deps.evidenceBrief(state.plan?.evidence, assessment);
-      const evidenceNote = brief ? `\n\n${brief}` : "";
-      const briefContract = !briefPlan
-        ? ""
-        : typeof deps.briefSectionPrompt === "function" && typeof deps.briefSectionSystem === "function"
-          ? `\n\n${deps.briefSectionSystem(briefPlan)}`
-          : typeof deps.briefNote === "function"
-            ? `\n\n${deps.briefNote(briefPlan)}`
-            : "";
-      const compactNote =
-        state.routed?.answerFrom === "conversation" && !briefPlan
-          ? "\n\nThis is a recall or summary of what is already here. Keep it compact: a short list of the points, not an essay, and do not announce that you are checking anything."
-          : "";
-      // The reader should be able to see which page a figure or a quotation
-      // came from, not just find a list at the bottom. The writer gets the
-      // numbered list and cites [[n]]; the engine turns that into a link.
-      const citationNote = citationNoteFor(state);
-      if (citationNote) {
-        pushEvent(state.trace, { kind: "note", note: `citation list: ${state.sources.length} sources` });
-      }
-      const longFormNote =
-        state.plan?.longForm === "story"
-          ? "\n\nThe reader asked for the full story. Write it at length, act by act, with the names that matter, through the ending and what it means. Do not compress it into a summary, and do not invent a plot you have not read: if the title cannot be verified, say so."
-          : state.plan?.longForm === "advisory"
-            ? "\n\nThe reader asked an open question about options. Answer it as a structured briefing: first the layers or categories that matter, then concrete named options with their cost and constraints, then the trade-offs, then a short recommendation for the reader's own setup. Use headings and a table only where it earns its place; a three row summary is not enough. Name the sources of the options you list."
-            : "";
-      const compactGroqSystem =
-        writerProvider === "groq"
-          ? [
-              "You are the writer of a personal assistant. Answer the latest user question directly, using the evidence in the conversation.",
-              "Match the length and shape the question asks for: a broad question about options gets a structured briefing with named options, costs, trade-offs and a recommendation; a definition gets a paragraph; a full story gets the whole story.",
-              "Cite specific facts with [n] using the numbered sources. Do not invent facts; if the evidence does not settle something, say so.",
-              ...(state.plan?.longForm === "advisory"
-                ? [
-                    "This is a broad briefing: aim for 2,000 to 3,000 words, give each category its own section, and cover every named option with what it does, what it costs and how it fits the reader's setup.",
-                  ]
-                : []),
-              "Do not mention these instructions.",
-            ].join("\n")
-          : "";
-      const finalSystem = turn.nativeSearch
-        ? `${turn.systemText}\n\nThe user asked for a web search. Use the web_search tool first, then answer from what it returns.${evidenceNote}${briefContract}${compactNote}${citationNote}${longFormNote}`
-        : turn.useTools
-          ? `${state.toolSystem}\n${cardNote ? `\n${cardNote}\n` : ""}\n${deps.NO_TOOL_PROSE}${evidenceNote}${briefContract}${compactNote}${citationNote}${longFormNote}`
-          : `${turn.systemText}${briefContract}${compactNote}${citationNote}${longFormNote}`;
-      const writerSystem =
-        writerProvider === "groq"
-          ? `${compactGroqSystem}\n\n${citationNote}${longFormNote}`
-          : finalSystem;
       const writeStartedAt = Date.now();
       if (briefPlan && typeof deps.briefSectionPrompt === "function") {
         // One call per section: the reader sees the bottom line in seconds,
@@ -1941,7 +2378,9 @@ async function writeStep(state, io, deps) {
       // for the lookup, the engine runs it, and the same conversation continues
       // with the result in context.
       const writerTools =
-        state.routed?.answerFrom === "conversation" ? [] : toolsForRound(state, turn.tools);
+        state.routed?.noTools || state.plan?.intent === "form" || state.routed?.answerFrom === "conversation"
+          ? []
+          : toolsForRound(state, turn.tools);
       const writeOnce = () =>
         deps.streamProvider({
           provider: writerProvider,
@@ -1952,7 +2391,7 @@ async function writeStep(state, io, deps) {
           conversationId: turn.conversation.id,
           reasoningEffort: deps.effortForRound(turn.plan, { toolRan: state.toolsUsed.length > 0 }),
           ...(writerProvider !== "groq" && writerTools.length > 0 ? { tools: writerTools, toolChoice: "auto" } : {}),
-          nativeSearch: turn.nativeSearch,
+          nativeSearch: turn.nativeSearch && !(state.routed?.noTools || state.plan?.intent === "form"),
           // Deep Think in Direct mode is Deep Thinking Search: search, open
           // pages and read them across reasoning steps, not one search pass.
           deepSearch:
@@ -1962,15 +2401,9 @@ async function writeStep(state, io, deps) {
               .map((entry, index) => `${index + 1}. ${entry.title || entry.url}\n${entry.url}\n${entry.snippet}`)
               .join("\n\n");
             if (content.trim()) deps.searchResultFrames(io.send, "web_search", { query }, content);
-            for (const entry of results) {
-              if (
-                !/\.(jpe?g|png|gif|svg|webp|ico)(\?|$)/i.test(entry.url) &&
-                state.sources.length < 12 &&
-                !state.sources.includes(entry.url)
-              ) {
-                state.sources.push(entry.url);
-              }
-            }
+            state.counts.web_search += 1;
+            appendEvidence(state, content);
+            addSources(state, content, 12);
             state.toolsUsed.push({ name: "web_search", ok: true, args: { query } });
             noteDigest(state, "web_search", { query }, content);
           },
@@ -2003,6 +2436,7 @@ async function writeStep(state, io, deps) {
           content: answer.text || null,
           tool_calls: answer.toolCalls,
         });
+        let researchRan = false;
         for (const call of answer.toolCalls) {
           const name = String(call?.function?.name || "");
           let args = {};
@@ -2011,6 +2445,46 @@ async function writeStep(state, io, deps) {
           } catch {
             args = {};
           }
+          const permitted = new Set(state.allowed || []);
+          if (!permitted.has(name) || (name === "image_search" && state.photoStarted)) {
+            state.thread.push({
+              role: "tool",
+              tool_call_id: call?.id || `call-${gapRounds}-${state.toolsUsed.length}`,
+              content: `The ${name} tool is not enabled for this answer's presentation plan. Use the evidence already gathered.`,
+            });
+            continue;
+          }
+          if (name === "research" || name === "web_search") {
+            const thorough = turn.deepResearch === true || turn.reasoningMode === "high" || turn.reasoningMode === "max";
+            args = {
+              ...args,
+              objective: args.objective || String(turn.question.content || "").slice(0, 300),
+              pages: Number(args.pages) > 0 ? Math.min(Number(args.pages), 5) : thorough ? 5 : 3,
+              deep: thorough,
+            };
+          }
+          const thorough = turn.deepResearch === true || turn.reasoningMode === "high" || turn.reasoningMode === "max";
+          const cost = deps.toolCost(name, { deep: thorough, pages: args.pages, queries: args.queries });
+          const signature = typeof deps.toolSignature === "function" ? deps.toolSignature(call) : `${name}:${JSON.stringify(args)}`;
+          const withinBudget =
+            state.subrequests + cost <= state.limits.subrequests - 2 &&
+            state.executed < state.limits.calls &&
+            !state.seen.includes(signature) &&
+            !(name === "research" && researchRan);
+          if (!withinBudget) {
+            state.thread.push({
+              role: "tool",
+              tool_call_id: call?.id || `call-${gapRounds}-${state.toolsUsed.length}`,
+              content: "This step's request budget is used. Use the evidence already gathered and write the answer without another lookup.",
+            });
+            continue;
+          }
+          state.subrequests += cost;
+          state.executed += 1;
+          state.toolCallsUsed = state.executed;
+          state.seen.push(signature);
+          if (name === "research") researchRan = true;
+          if (name === "image_search") state.photoStarted = true;
           io.send({ type: "status", text: deps.TOOL_STATUS[name] || "Working…" });
           let content = "";
           let ok = true;
@@ -2019,7 +2493,7 @@ async function writeStep(state, io, deps) {
               webProvider: turn.webProvider,
               conversationId: turn.conversation.id,
               platform: String(turn.body?.platform || ""),
-              deep: turn.deepResearch,
+              deep: thorough,
               unreadableAttachment: turn.unreadableAttachment,
               saveMemory: (toolArgs) => deps.saveMemoryTool(io.env, state.owner, toolArgs),
               recallMemory: (toolArgs) => deps.recallMemories(io.env, state.owner, toolArgs),
@@ -2032,18 +2506,33 @@ async function writeStep(state, io, deps) {
           state.toolsUsed.push({ name, ok, ...(ok ? { args } : {}) });
           if (ok) noteDigest(state, name, args, content);
           addMapBlock(state, content);
+          if (name === "research" || name === "web_search") state.counts.web_search += 1;
+          if (name === "read_url") state.counts.read_url += 1;
+          if (name === "image_search") {
+            state.counts.image_search += 1;
+            if (ok) collectPhotoBlocks(state, String(args.query || ""), content);
+          }
+          if (name === "show_map") state.counts.show_map += 1;
           if (WEB_SOURCE_TOOLS.has(name)) {
             addSources(state, content);
             // The page text is what the citation checker compares against;
             // a gap-round search used to add the links but not the text.
-            state.evidenceText += `\n${content || ""}`;
+            appendEvidence(state, content);
           }
+          const contextText =
+            name === "research" || name === "web_search"
+              ? evidenceForContext(cleanEvidence(deps, content || "(no output)"))
+              : cleanEvidence(deps, content || "(no output)");
           state.thread.push({
             role: "tool",
             tool_call_id: call?.id || `call-${gapRounds}-${state.toolsUsed.length}`,
-            content: deps.wrapUntrusted(name, cleanEvidence(deps, content || "(no output)")),
+            content: deps.wrapUntrusted(name, contextText),
           });
         }
+        // A gap round may add pages and change the numbered citation list.
+        // Rebuild the writer contract before asking for the final prose.
+        writerSystem = buildWriterSystem(state, turn, deps, { writerProvider, briefPlan, cardNote });
+        offerPhotographs(state);
         // The prose before a tool call is a preamble ("let me check the
         // figures"), not the answer. Merging it with the answer produced two
         // answers in one bubble — and therefore two "Answered in" footers.
@@ -2206,15 +2695,33 @@ async function writeStep(state, io, deps) {
      * by the turn budget: when the check cannot run, the footer says so rather
      * than the answer pretending it was verified.
      */
-    const reviseWithSearch = async ({ query, pages, instruction }) => {
+    const reviseWithSearch = async ({ query, pages: wantedPages, instruction }) => {
       const canSearch =
         turn.useTools === true &&
         turn.nativeSearch !== true &&
+        state.routed?.noTools !== true &&
+        state.plan?.intent !== "form" &&
+        turn.groups?.web === true &&
+        (turn.tools || []).some((tool) => ["research", "web_search"].includes(tool.function?.name)) &&
         state.counts.web_search < state.limits.search &&
         Date.now() < state.deadlineAt - 30_000;
       if (!canSearch) return "";
+      const asked = String(query || "").slice(0, 300);
+      const pages = Number(wantedPages) > 0 ? Math.min(6, Number(wantedPages)) : 3;
+      const cost = deps.toolCost("research", { deep: false, pages });
+      const signature = typeof deps.toolSignature === "function"
+        ? deps.toolSignature({ function: { name: "research", arguments: JSON.stringify({ query: asked }) } })
+        : `research:${asked}`;
+      if (
+        state.subrequests + cost > state.limits.subrequests - (io.stepped === true ? 1 : 2) ||
+        state.executed >= state.limits.calls ||
+        state.seen.includes(signature)
+      ) return "";
+      state.subrequests += cost;
+      state.executed += 1;
+      state.toolCallsUsed = state.executed;
+      state.seen.push(signature);
       try {
-        const asked = String(query || "").slice(0, 300);
         const found = await deps.executeTool(
           io.env,
           "research",
@@ -2229,13 +2736,14 @@ async function writeStep(state, io, deps) {
         const text = String(found || "").trim();
         if (!text) return "";
         state.counts.web_search += 1;
-        state.evidenceText += `\n${text}`;
+        appendEvidence(state, text);
         state.toolsUsed.push({ name: "research", ok: true, args: { query: asked } });
         try {
           addSources(state, text);
         } catch {
           // Source extraction is best effort; the evidence is still in context.
         }
+        writerSystem = buildWriterSystem(state, turn, deps, { writerProvider, briefPlan, cardNote });
         const fixedStartedAt = Date.now();
         const fixed = await deps.callProvider({
           provider: writerProvider,
@@ -2330,6 +2838,7 @@ async function writeStep(state, io, deps) {
     // all, this runs the check once and asks for one revision — never a silent
     // unchecked answer presented as verified.
     if (
+      turn.useTools === true &&
       state.plan?.evidence?.required &&
       !state.plan?.evidence?.selfEvident &&
       !state.correctedForEvidence &&
@@ -2463,8 +2972,58 @@ async function writeStep(state, io, deps) {
       }
     }
 
+    // A detailed/exhaustive answer that is still less than half its coverage
+    // target gets one bounded deepening pass. This is not a word-count pad: the
+    // writer must add missing specifics and leave existing material intact.
+    const proseTarget = Number(state.plan?.prose?.targetWords || 0);
+    const proseDepth = state.plan?.prose?.depth || "standard";
+    const answerWords = String(answer.text || "").split(/\s+/).filter(Boolean).length;
+    if (
+      !briefPlan &&
+      !documentAnswer &&
+      ["detailed", "exhaustive"].includes(proseDepth) &&
+      proseTarget > 0 &&
+      answerWords < proseTarget * 0.5 &&
+      Date.now() < state.deadlineAt - 45_000
+    ) {
+      const deepenStartedAt = Date.now();
+      try {
+        const deeper = await deps.streamProvider({
+          provider: writerProvider,
+          model: turn.writerModel || turn.modelForTurn,
+          messages: [
+            ...state.thread,
+            { role: "assistant", content: answer.text },
+            {
+              role: "user",
+              content:
+                "The answer above is thinner than the requested depth. Continue it by adding the missing specifics, reasoning, examples, costs, constraints and caveats. Keep every existing section, do not repeat sentences, do not restart the answer, and do not add a preamble.",
+            },
+          ],
+          systemPrompt: writerSystem,
+          key: writerKey,
+          conversationId: turn.conversation.id,
+          reasoningEffort: deps.effortForRound(turn.plan, { toolRan: state.toolsUsed.length > 0 }),
+          signal: io.signal,
+          fallback: deps.fallbackFor(io.env, writerProvider),
+          onReasoning: (text) => io.send({ type: "reasoning", text }),
+        });
+        state.stageMs.model += Date.now() - deepenStartedAt;
+        addUsage(state, deeper.usage);
+        if (String(deeper.text || "").trim()) {
+          const merged = mergeContinuation(answer.text, `\n\n${String(deeper.text || "").trim()}`);
+          answer = { ...deeper, text: merged };
+          state.streamedText = merged;
+          io.send({ type: "reset" });
+          io.send({ type: "delta", text: merged });
+        }
+      } catch {
+        // A free-tier rate limit must keep the useful answer already written.
+      }
+    }
+
     answer.text = await deps.materialiseDataUrls(io.env, answer.text);
-    if (typeof deps.materialiseDocumentBlocks === "function") {
+    if (turn.unreadableAttachment !== true && typeof deps.materialiseDocumentBlocks === "function") {
       const built = await deps.materialiseDocumentBlocks(io.env, answer.text);
       if (built !== answer.text) {
         answer.text = built;
@@ -2476,7 +3035,7 @@ async function writeStep(state, io, deps) {
     // give them the file, built from that prose.
     const wantsDocument =
       state.routed?.tool === "document" || state.plan?.presentation?.kind === "document";
-    if (wantsDocument && typeof deps.ensureDocumentLink === "function") {
+    if (wantsDocument && documentBuildAllowed(turn) && typeof deps.ensureDocumentLink === "function") {
       const withLink = await deps.ensureDocumentLink(
         io.env,
         answer.text,
@@ -2495,8 +3054,15 @@ async function writeStep(state, io, deps) {
     // page before the reader sees it: a marker the page does not support is
     // removed, so a citation is evidence, not decoration.
     const citationEntries = collectCitationEntries(answer.text, state.evidenceText, state.sources);
-    if (citationEntries.length > 0 && typeof deps.verifyCitationsWithModel === "function") {
-      const checked = await deps.verifyCitationsWithModel(io.env, { entries: citationEntries });
+    const citationSignal = optionalTurnDeadlineSignal(state, io);
+    if (
+      citationEntries.length > 0 &&
+      citationSignal &&
+      state.subrequests + 3 <= state.limits.subrequests &&
+      typeof deps.verifyCitationsWithModel === "function"
+    ) {
+      state.subrequests += 3;
+      const checked = await deps.verifyCitationsWithModel(io.env, { entries: citationEntries, signal: citationSignal });
       if (checked) {
         state.citationCheck = checked;
         pushEvent(state.trace, {
@@ -2633,9 +3199,15 @@ async function writeStep(state, io, deps) {
       ["reputation", "verification", "decision"].includes(state.plan.evidence.mode) &&
       typeof deps.verifyClaimsWithModel === "function"
     ) {
+      const expired = new AbortController();
+      expired.abort();
+      const canVerifyClaims = state.subrequests + 3 <= state.limits.subrequests;
+      if (canVerifyClaims) state.subrequests += 3;
+      const claimSignal = canVerifyClaims ? optionalTurnDeadlineSignal(state, io) || expired.signal : expired.signal;
       const verified = await deps.verifyClaimsWithModel(io.env, {
         answer: answer.text,
         evidence: state.evidenceText,
+        signal: claimSignal,
       });
       if (!verified) state.claimVerificationUnavailable = true;
       if (verified) {
@@ -2748,6 +3320,17 @@ async function writeStep(state, io, deps) {
       });
     }
 
+    // Enforce the presentation ceiling before storing or streaming the final
+    // bubble. Unexpected model-written cards are removed even when the client
+    // knows how to render them.
+    const sanitized = sanitizePresentation(answer.text, state.plan);
+    if (sanitized !== answer.text) {
+      answer.text = sanitized;
+      state.streamedText = sanitized;
+      io.send({ type: "reset" });
+      io.send({ type: "delta", text: sanitized });
+    }
+
     // Deterministic verification: did the answer contain what the plan said it
     // must? It runs after the block appends above, because an engine-supplied
     // card (a photo's place and gallery, a flight, a map) is part of the answer
@@ -2797,6 +3380,7 @@ async function writeStep(state, io, deps) {
 
     state.answer = answer;
     state.answerText = text;
+    state.answerState = answerStateFor(state.plan);
     state.succeeded = succeeded;
     state.evidenceSummary = evidenceSummary(state);
     state.failed = failed;
@@ -2841,6 +3425,7 @@ async function finishStep(state, io, deps) {
         ...(state.succeeded.length > 0 ? { tools: state.succeeded } : {}),
         // Which source answered, for the next turn's context.
         ...(state.evidenceSummary ? { evidence: state.evidenceSummary } : {}),
+        ...(state.answerState ? { answerState: state.answerState } : {}),
         ...(state.failed.length > 0 ? { toolErrors: state.failed } : {}),
         ...(state.failed.length > 0
           ? { toolErrorDetails: state.toolsUsed.filter((tool) => tool.ok === false) }
@@ -2972,7 +3557,7 @@ export async function driveTurn({ state, io, deps, maxSteps = 1000 }) {
     ran += 1;
     let result;
     try {
-      result = await runStep({ state, io, deps: withModelTrace(deps, state) });
+      result = await runStep({ state, io, deps: withModelTrace(deps, state, io) });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       try {

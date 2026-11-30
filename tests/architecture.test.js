@@ -84,7 +84,7 @@ test("contract: a switched-off tool group is not run by the policy", () => {
   // Policy says what is needed; the settings say what is permitted. Measured
   // bug: with Web off, a news question still ran research, because the policy's
   // pre-run never consulted the group.
-  assert.match(engine, /turn\.groups\[group\] !== true/);
+  assert.match(engine, /turn\.groups\?\.\[group\] !== true/);
   assert.match(engine, /rejected_group_off/);
   assert.match(index, /toolGroupFor,/);
 });

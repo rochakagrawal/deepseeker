@@ -78,12 +78,13 @@ test("focused selection returns the answer, in reading order, within budget", ()
 });
 
 test("the selection cannot be one enormous passage when nothing else fits", () => {
-  // A single relevant block longer than the budget: it is still returned, but
-  // never silently — the caller's note covers what was skipped.
+  // A single relevant block longer than the budget is sliced to the cap; the
+  // caller's honesty note records that the rest was not examined.
   const page = `${"Irrelevant filler. ".repeat(600)}\n\n${"The answer is here: the quota is 5,000 operations per day. ".repeat(80)}`;
   const picked = focusedReading(page, "what is the quota", 800);
   assert.ok(picked, "selection must still run");
-  assert.ok(picked.text.includes("quota"), "the best passage is returned even when it overflows the budget");
+  assert.ok(picked.text.includes("quota"), "the best passage is still represented");
+  assert.ok(picked.text.length <= 800, `selection was ${picked.text.length} characters`);
 });
 
 test("the honesty note is measurable, and absent only for a full read", () => {
@@ -117,9 +118,10 @@ test("research reads each page against the question, and says when text was cut"
 });
 
 test("every read tier reports whether it hit its cap", () => {
-  assert.match(mcp, /truncated: text\.length > 8000/, "jina");
-  assert.match(mcp, /truncated: markdown\.length > 8000/, "firecrawl");
-  assert.match(mcp, /truncated: text\.length > 8000 \};/, "pageText");
+  assert.match(mcp, /const PAGE_TEXT_CHARS = 16000/);
+  assert.match(mcp, /truncated: text\.length > PAGE_TEXT_CHARS/, "jina");
+  assert.match(mcp, /truncated: markdown\.length > PAGE_TEXT_CHARS/, "firecrawl");
+  assert.match(mcp, /truncated: text\.length > PAGE_TEXT_CHARS \};/, "pageText");
   assert.match(mcp, /truncated: own\.truncated/);
   assert.match(mcp, /truncated: jina\.truncated/);
   assert.match(mcp, /truncated: firecrawl\.truncated/);

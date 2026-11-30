@@ -3,15 +3,15 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import { heuristicIntent } from "../src/lib/intent.js";
 import { decide } from "../src/lib/policy.js";
-import { assertPlanShape, buildPlan, verifyAnswer } from "../src/lib/plan.js";
+import { assertPlanShape, buildPlan, photoQuery, verifyAnswer } from "../src/lib/plan.js";
 
 // The plan is the contract every downstream stage reads. These tests fail if a
-// decision can exist without saying what the answer must contain, which is how
-// "visual: photo" used to disappear between the classifier and the engine.
+// decision can exist without saying what the answer must contain, or if a
+// classifier hint can silently turn a text answer into a visual one.
 
-const planFor = (question, intent = heuristicIntent(question)) => {
-  const { routed } = decide({ intent, question });
-  return buildPlan({ intent, routed, question });
+const planFor = (question, intent = heuristicIntent(question), options = {}) => {
+  const { routed } = decide({ intent, question, context: options.context });
+  return buildPlan({ intent, routed, question, ...options });
 };
 
 /** The classifier's verdict for a settled concept: answer, no external data. */
@@ -44,15 +44,19 @@ test("every decision yields a complete plan", () => {
   }
 });
 
-test("a landmark plans its own photograph", () => {
+test("a named landmark defaults to text and forbids visual enrichment", () => {
   const plan = planFor("what is eiffel tower");
-  assert.equal(plan.presentation.kind, "photo");
-  assert.equal(plan.presentation.source, "engine");
-  assert.equal(plan.presentation.required, true);
-  const step = plan.steps.find((entry) => entry.tool === "image_search");
-  assert.ok(step, "image search is a plan step");
-  assert.equal(step.why, "presentation");
-  assert.match(plan.prose.structure[0], /one-sentence definition/);
+  assert.equal(plan.presentation.kind, "text");
+  assert.equal(plan.presentation.source, "writer");
+  assert.equal(plan.presentation.required, false);
+  assert.deepEqual(plan.presentation.allowedCards, []);
+  assert.ok(plan.presentation.forbiddenCards.includes("place"));
+  assert.ok(plan.presentation.forbiddenCards.includes("gallery"));
+  assert.ok(plan.presentation.forbiddenCards.includes("map"));
+  assert.ok(plan.presentation.forbiddenTools.includes("image_search"));
+  assert.equal(plan.steps.some((step) => step.tool === "image_search"), false);
+  assert.equal(verifyAnswer(plan, "The Eiffel Tower is in Paris.").ok, true);
+  assert.equal(verifyAnswer(plan, "```place\n{}\n```").ok, false);
 });
 
 test("a flight, a chart, a diagram and an infographic each name their card", () => {
@@ -83,14 +87,23 @@ test("an explanation is text, and a form has no steps", () => {
   assert.equal(questionnaire.presentation.kind, "text");
 });
 
-test("verification is deterministic and names what is missing", () => {
-  const plan = planFor("what is eiffel tower");
-  const incomplete = verifyAnswer(plan, "A tower in Paris.");
+test("verification is deterministic and names missing or forbidden cards", () => {
+  const photo = planFor("Show me a photo of the Eiffel Tower.");
+  const incomplete = verifyAnswer(photo, "A tower in Paris.");
   assert.equal(incomplete.ok, false);
-  assert.deepEqual(incomplete.missing, ["place", "gallery"]);
+  assert.deepEqual(incomplete.missing, ["place"]);
 
-  const complete = verifyAnswer(plan, "```place\n{}\n```\n\n```gallery\n{}\n```");
+  const complete = verifyAnswer(photo, "```place\n{}\n```");
   assert.equal(complete.ok, true);
+  const withGallery = verifyAnswer(photo, "```place\n{}\n```\n\n```gallery\n{}\n```");
+  assert.equal(withGallery.ok, false);
+  assert.deepEqual(withGallery.forbidden, ["gallery"]);
+
+  const gallery = planFor("Show me a gallery of the Eiffel Tower.");
+  assert.equal(gallery.presentation.kind, "gallery");
+  assert.deepEqual(gallery.presentation.allowedCards, ["place", "gallery"]);
+  assert.deepEqual(verifyAnswer(gallery, "```place\n{}\n```").missing, ["gallery"]);
+  assert.equal(verifyAnswer(gallery, "```place\n{}\n```\n\n```gallery\n{}\n```").ok, true);
 
   // A diagram may be either a native flow card or a Mermaid block.
   const diagram = planFor("draw a flowchart of the request");
@@ -158,7 +171,7 @@ test("a tool the plan denied cannot be executed by the writer", () => {
   const stepped = readFileSync(new URL("../src/stepped.js", import.meta.url), "utf8");
   assert.match(stepped, /permitted\.size > 0 && !permitted\.has\(name\)/);
   assert.match(stepped, /refused: true/);
-  assert.match(stepped, /if \(entry\.refused\)/);
+  assert.match(stepped, /if \(entry\.refused \|\| entry\.skipped\)/);
 });
 
 test("show me what a real place looks like is a photograph, not a generation", async () => {
@@ -172,7 +185,13 @@ test("show me what a real place looks like is a photograph, not a generation", a
     question: "Show me what Marina Bay Sands looks like at night.",
   });
   assert.equal(shown.presentation.kind, "photo");
-  assert.ok(shown.steps.some((step) => step.tool === "image_search"));
+  assert.deepEqual(shown.presentation.allowedCards, ["place"]);
+  const search = shown.steps.find((step) => step.tool === "image_search");
+  assert.ok(search);
+  assert.equal(search.args.count, 1);
+  assert.equal(shown.tools.allow.includes("generate_image"), false);
+  assert.equal(shown.tools.allow.includes("edit_image"), false);
+  assert.ok(shown.tools.deny.includes("generate_image"));
   // A request to invent a picture still generates.
   const drawn = buildPlan({
     intent: { intent: "action", proposed: "image" },
@@ -203,9 +222,7 @@ test("a local procedure needs the authority's page, not memory", async () => {
   assert.equal(decision.required, false);
 });
 
-test("the classifier's visual verdict outranks the keyword rules", async () => {
-  // "Diagram this workflow" used to be decided by the word "diagram" alone.
-  // The model's verdict is now consulted first, with the regex as fallback.
+test("a classifier visual hint cannot override a text-default turn", async () => {
   const { buildPlan } = await import("../src/lib/plan.js");
   const routed = { tool: "none", audit: {} };
   const chosen = buildPlan({
@@ -213,8 +230,8 @@ test("the classifier's visual verdict outranks the keyword rules", async () => {
     routed,
     question: "Walk me through how a payment settles.",
   });
-  assert.equal(chosen.presentation.kind, "diagram");
-  // With no verdict from the model, the words still decide.
+  assert.equal(chosen.presentation.kind, "text");
+  // An explicit request in the current message still decides.
   const fallback = buildPlan({
     intent: { intent: "answer", proposed: "none", visual: "none" },
     routed,
@@ -282,11 +299,12 @@ test("an attached picture is the subject, not a reason to fetch photographs", ()
   assert.equal(attached.presentation.required, false);
   assert.equal(attached.steps.some((step) => step.tool === "image_search"), false);
 
-  // The same verdict without an attachment still asks for the photograph.
+  // The same verdict without an attachment is also text: neither a physical
+  // subject nor visual=photo is an explicit request.
   const alone = buildPlan({ intent, routed, question });
-  assert.equal(alone.presentation.kind, "photo");
+  assert.equal(alone.presentation.kind, "text");
 
-  // An explicit ask for a picture survives the attachment guard.
+  // An explicit ask for a picture survives the attachment default.
   const asked = buildPlan({
     intent,
     routed,
@@ -294,6 +312,238 @@ test("an attached picture is the subject, not a reason to fetch photographs", ()
     images: 1,
   });
   assert.equal(asked.presentation.kind, "photo");
+  assert.deepEqual(asked.presentation.allowedCards, ["place"]);
+});
+
+test("named people, places, companies, vehicles, animals and products stay text", () => {
+  const cases = [
+    ["Who is Ada Lovelace?", "person"],
+    ["What is Kyoto?", "physical"],
+    ["What is Acme?", "physical"],
+    ["What is a Toyota Prius?", "physical"],
+    ["What is a red panda?", "physical"],
+    ["What is the iPhone 17?", "physical"],
+  ];
+  for (const [question, subject] of cases) {
+    const plan = buildPlan({
+      intent: {
+        intent: "answer",
+        proposed: "none",
+        subject,
+        visual: "photo",
+        evidence: "stable",
+        confidence: 0.9,
+      },
+      routed: { tool: "none", audit: {} },
+      question,
+    });
+    assert.equal(plan.presentation.kind, "text", question);
+    assert.equal(plan.steps.some((step) => step.tool === "image_search"), false, question);
+    assert.ok(plan.presentation.forbiddenTools.includes("image_search"), question);
+  }
+});
+
+test("bare show-me-how is text, while precise photo follow-ups use the prior subject", () => {
+  for (const question of [
+    "Show me how HTTPS works.",
+    "Show me how to file a GST return.",
+    "Show me how to create a PDF.",
+    "Show me how to draw a chart.",
+    "Show me how to generate an image.",
+  ]) {
+    const plan = planFor(question);
+    assert.equal(plan.presentation.kind, "text", question);
+    assert.equal(plan.steps.some((step) => step.tool === "image_search"), false, question);
+    assert.equal(plan.tools.allow.includes("create_document"), false, question);
+    assert.equal(plan.tools.allow.includes("generate_image"), false, question);
+  }
+
+  const context = [{ role: "user", content: "Tell me about the red panda." }];
+  const intent = { intent: "follow_up", proposed: "none", topic: "place", requiresExternalData: false };
+  const single = planFor("Photo?", intent, { context });
+  assert.equal(single.presentation.kind, "photo");
+  assert.equal(single.steps.find((step) => step.tool === "image_search").args.query, "red panda");
+
+  const gallery = planFor("Photos?", intent, { context });
+  assert.equal(gallery.presentation.kind, "gallery");
+  assert.equal(gallery.steps.find((step) => step.tool === "image_search").args.query, "red panda");
+
+  const subjectless = planFor("Photos?", intent, { context: [] });
+  assert.equal(subjectless.presentation.kind, "text");
+  assert.equal(subjectless.steps.some((step) => step.tool === "image_search"), false);
+});
+
+test("deterministic actions take precedence over stock-photo enrichment", () => {
+  const cases = [
+    [
+      "Generate an image of the Eiffel Tower.",
+      { intent: "action", proposed: "image", confidence: 0.9 },
+      "image",
+    ],
+    ["Create a PDF with photos of the Eiffel Tower.", heuristicIntent("Create a PDF with photos of the Eiffel Tower."), "document"],
+    ["Draw a chart of Toyota Prius sales.", { intent: "answer", proposed: "none" }, "chart"],
+    [
+      "Show me a map of Paris.",
+      { intent: "lookup", proposed: "map", entities: { location: "Paris" }, confidence: 0.9 },
+      "map",
+    ],
+    ["Track AI 2381.", heuristicIntent("Track AI 2381."), "flight"],
+    [
+      "How do I get from Changi Airport to Marina Bay by MRT?",
+      heuristicIntent("How do I get from Changi Airport to Marina Bay by MRT?"),
+      "route",
+    ],
+  ];
+  for (const [question, intent, kind] of cases) {
+    const plan = planFor(question, intent);
+    assert.equal(plan.presentation.kind, kind, question);
+    assert.equal(plan.steps.some((step) => step.tool === "image_search"), false, question);
+    assert.equal(plan.tools.allow.includes("image_search"), false, question);
+  }
+});
+
+test("trust and verification turns never search images", () => {
+  const questions = [
+    "Is gspeakers.com reputable? Show me a photo of its office.",
+    "Is this photo genuine?",
+    "Fact-check this claim about the Eiffel Tower.",
+  ];
+  for (const question of questions) {
+    const plan = buildPlan({
+      intent: {
+        intent: "answer",
+        proposed: "none",
+        visual: "photo",
+        subject: "physical",
+        evidence: "verification",
+        confidence: 0.9,
+      },
+      routed: { tool: "none", audit: {} },
+      question,
+    });
+    assert.equal(plan.presentation.kind, "text", question);
+    assert.equal(plan.steps.some((step) => step.tool === "image_search"), false, question);
+    assert.ok(plan.tools.deny.includes("image_search"), question);
+  }
+});
+
+test("photoQuery uses the previous user subject and preserves action wording", () => {
+  const context = [
+    { role: "user", content: "Tell me about SpaceX." },
+    { role: "assistant", content: "SpaceX builds rockets." },
+    { role: "user", content: "more" },
+  ];
+  assert.equal(photoQuery({ question: "Photos?", intent: { topic: "place" }, context }), "SpaceX");
+  assert.equal(photoQuery({ question: "Pictures ?", intent: { topic: "place" }, context }), "SpaceX");
+  assert.equal(
+    photoQuery({ question: "Show me a photo of the Eiffel Tower.", intent: { topic: "place" }, context }),
+    "Eiffel Tower",
+  );
+  assert.equal(photoQuery({ question: "Photos?", intent: { topic: "place" }, context: [] }), "");
+  assert.equal(
+    photoQuery({ question: "Generate an image of a red panda.", intent: { topic: "place" }, context }),
+    "Generate an image of a red panda",
+  );
+  assert.equal(
+    photoQuery({ question: "Create a document with photos of red pandas.", intent: { topic: "place" }, context }),
+    "Create a document with photos of red pandas",
+  );
+});
+
+test("presentation allow/forbid fields match the renderer contract", () => {
+  const cases = [
+    ["What is a bond?", "text", []],
+    ["Show me a photo of Mars.", "photo", ["place"]],
+    ["Show me a gallery of Mars.", "gallery", ["place", "gallery"]],
+    ["Draw a flowchart of checkout.", "diagram", ["flow", "architecture", "mermaid"]],
+    ["Draw a chart of revenue.", "chart", ["chart"]],
+    ["Show me a map of Paris.", "map", ["map"]],
+    ["Track AI 2381.", "flight", ["flight"]],
+    ["How do I get from Changi Airport to Marina Bay by MRT?", "route", ["transit"]],
+    ["Make an infographic of the pipeline.", "infographic", ["infographic"]],
+    ["Generate an image of a red panda.", "image", []],
+    ["Create a PDF of HTTPS.", "document", []],
+  ];
+  for (const [question, kind, allowedCards] of cases) {
+    const plan = planFor(question);
+    assert.equal(plan.presentation.kind, kind, question);
+    assert.deepEqual(plan.presentation.allowedCards, allowedCards, question);
+    assert.ok(Array.isArray(plan.presentation.forbiddenCards), question);
+    assert.ok(Array.isArray(plan.presentation.forbiddenTools), question);
+  }
+
+  const text = planFor("What is a bond?");
+  const ordinary = [
+    "| Item | Value |\n| --- | --- |\n| A | B |",
+    "1. First\n2. Second",
+    "```js\nconst answer = 42;\n```",
+    "```bash\nnpm test\n```",
+    '```json\n{"name":"ordinary data","facts":[]}\n```',
+  ];
+  for (const answer of ordinary) assert.equal(verifyAnswer(text, answer).ok, true, answer);
+  assert.equal(verifyAnswer(text, "```flow\n{}\n```").ok, false);
+  assert.equal(verifyAnswer(text, '```text\n{"name":"Mars","facts":[]}\n```').ok, false);
+});
+
+test("prose depth is an executable coverage contract", () => {
+  const cases = [
+    ["Give me a structured briefing on bank risk.", "exhaustive", 2400],
+    ["Compare Snowflake and Databricks in depth.", "detailed", 1000],
+    ["Give me the pros and cons of SQLite.", "detailed", 1000],
+    ["Write a detailed guide to HTTPS.", "detailed", 1000],
+    ["Explain HTTPS comprehensively.", "exhaustive", 2400],
+    ["Expand on the second point.", "detailed", 1000],
+    ["Give me more detail about caching.", "detailed", 1000],
+    ["Go deeper on the failure modes.", "detailed", 1000],
+  ];
+  for (const [question, depth, targetWords] of cases) {
+    const plan = buildPlan({
+      intent: { intent: "follow_up", proposed: "none", requiresExternalData: false, effort: "standard" },
+      routed: { tool: "none", audit: {} },
+      question,
+    });
+    assert.equal(plan.prose.depth, depth, question);
+    assert.equal(plan.prose.targetWords, targetWords, question);
+    assert.equal(plan.prose.maxWords, targetWords, question);
+    assert.ok(plan.prose.minWords > 0, question);
+    assert.deepEqual(plan.prose.coverage, plan.prose.structure, question);
+    assert.ok(plan.prose.coverage.length > 0, question);
+  }
+
+  const deep = buildPlan({
+    intent: { intent: "answer", proposed: "none", effort: "standard" },
+    routed: { tool: "none", audit: {} },
+    question: "What is a bond?",
+    deepResearch: true,
+  });
+  assert.equal(deep.prose.depth, "exhaustive");
+  assert.equal(deep.prose.targetWords, 2400);
+
+  const high = buildPlan({
+    intent: { intent: "answer", proposed: "none", effort: "standard" },
+    routed: { tool: "none", audit: {} },
+    question: "What is a bond?",
+    reasoningMode: "high",
+  });
+  assert.equal(high.prose.depth, "detailed");
+  assert.equal(high.prose.targetWords, 1000);
+
+  const signals = [
+    [{ intent: { intent: "answer", proposed: "none", effort: "deep" } }, "exhaustive", 2400],
+    [{ intent: { intent: "answer", proposed: "none", effort: "quick" } }, "concise", 220],
+    [{ reasoningMode: "max" }, "exhaustive", 2400],
+    [{ reasoningMode: "low" }, "concise", 220],
+  ];
+  for (const [options, depth, targetWords] of signals) {
+    const plan = buildPlan({
+      intent: options.intent || { intent: "answer", proposed: "none", effort: "standard" },
+      routed: { tool: "none", audit: {} },
+      question: "What is a bond?",
+      reasoningMode: options.reasoningMode,
+    });
+    assert.equal(plan.prose.depth, depth);
+    assert.equal(plan.prose.targetWords, targetWords);
+  }
 });
 
 test("the plan may not add a web check the route decided against", () => {

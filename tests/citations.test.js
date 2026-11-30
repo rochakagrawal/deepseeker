@@ -86,6 +86,26 @@ test("a citation is paired with the page text it names", async () => {
   assert.equal(entries[1].url, "https://a.test");
 });
 
+test("a direct read_url page is paired with its full text", async () => {
+  const { collectCitationEntries } = await import("../src/stepped.js");
+  const evidence = "https://page.test/read\n\nThe direct page says the rate is 9%.";
+  const entries = collectCitationEntries("The rate is 9% [1].", evidence, ["https://page.test/read"]);
+  assert.equal(entries.length, 1);
+  assert.match(entries[0].text, /direct page says the rate is 9%/);
+});
+
+test("a citation that leaked into an architecture card is removed", async () => {
+  const { stripCitationsFromCards } = await import("../src/stepped.js");
+  const answer = "```architecture\n{\"layers\":[{\"name\":\"Layer [1](https://x.test)\"}]}\n```";
+  assert.doesNotMatch(stripCitationsFromCards(answer), /\[1\]/);
+});
+
+test("a citation inside an inferred plain-fence card is removed", async () => {
+  const { stripCitationsFromCards } = await import("../src/stepped.js");
+  const answer = "```plaintext\n{\"images\":[{\"url\":\"https://x.test\",\"caption\":\"Photo [1](https://x.test)\"}]}\n```";
+  assert.doesNotMatch(stripCitationsFromCards(answer), /\[1\]/);
+});
+
 test("the citation checker parses verdicts and never invents support", async () => {
   const { parseCitationVerification, citationPrompt } = await import("../src/lib/verify.js");
   const parsed = parseCitationVerification(

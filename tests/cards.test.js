@@ -32,6 +32,14 @@ test("card JSON tolerates the edges a model writes (21 Nov)", () => {
   assert.match(out, /^broken=null/m);
 });
 
+test("place images preserve portrait/headshot aspect ratio instead of cropping", () => {
+  const css = readFileSync(new URL("../webapp/src/components/markdown/markdown.css", import.meta.url), "utf8");
+  const block = css.slice(css.indexOf(".ds-place-image {"), css.indexOf(".ds-place-body"));
+  assert.match(block, /aspect-ratio: auto/);
+  assert.match(block, /object-fit: contain/);
+  assert.doesNotMatch(block, /aspect-ratio: 16 \/ 9/);
+});
+
 test("every card uses the forgiving parser (21 Nov)", async () => {
   const { readFileSync } = await import("node:fs");
   for (const name of ["PlaceCard", "HoursCard", "FlowCard"]) {

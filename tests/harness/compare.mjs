@@ -35,7 +35,7 @@ const withoutTokens = (row) => {
   if (typeof messages === "string") {
     try {
       cleaned = JSON.stringify(
-        JSON.parse(messages).map(({ evidence, tools, ...message }) => ({
+        JSON.parse(messages).map(({ evidence, tools, answerState, ...message }) => ({
           ...message,
           ...(typeof message.content === "string"
             ? { content: normalizeSources(message.content) }

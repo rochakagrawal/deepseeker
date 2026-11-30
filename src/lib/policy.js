@@ -40,7 +40,7 @@ const EXPLICIT_TOOLS = [
   "image",
 ];
 
-function decideCore({ intent, question, context = [], deep = false } = {}) {
+function decideCore({ intent, question, context = [], deep = false, reasoningMode = "" } = {}) {
   const audit = {
     intent: intent?.intent || "answer",
     topic: intent?.topic || "",
@@ -51,7 +51,11 @@ function decideCore({ intent, question, context = [], deep = false } = {}) {
   if (!intent) return none(audit, "answer_directly");
 
   const text = String(question || "");
-  const effort = deep ? "deep" : intent.effort || "standard";
+  // Deep Think is a research-depth signal too, not only a longer model thought.
+  // A four-part question needs at least one full page per part; High/Max gets
+  // five pages rather than the same three-page packet as Auto.
+  const thorough = deep || reasoningMode === "high" || reasoningMode === "max" || intent.effort === "deep";
+  const effort = thorough ? "deep" : intent.effort || "standard";
   const reasoning = intent.reasoning || "";
   const visual = intent.visual || "none";
 
@@ -304,7 +308,7 @@ function decideCore({ intent, question, context = [], deep = false } = {}) {
     return {
       routed: {
         tool: "research",
-        args: { query: text, pages: deep ? 4 : 3, deep },
+        args: { query: text, pages: thorough ? 5 : effort === "quick" ? 2 : 3, deep: thorough },
         effort,
         reasoning,
         visual,
@@ -365,16 +369,6 @@ export function decide(options = {}) {
   const wantsChart = /\b(bar|line|pie|column)?\s*(chart|plot|graph)\b/i.test(text);
   const needsComputation =
     /\b(calculate|compute|simulate|solve|derive|convert|percentage|compound|regress|what is \d)/i.test(text);
-  // A photograph is part of the answer to a physical thing, not decoration.
-  if (result?.routed?.tool === "none" && result.routed.visual === "photo" && !result.routed.noTools) {
-    result.routed.hint = [
-      result.routed.hint,
-      "The user asked about a physical thing. Call image_search once for a real photograph before answering, and show it in a ```place block with the name and a short fact.",
-    ]
-      .filter(Boolean)
-      .join(" ");
-  }
-
   // A chart of numbers the question already states does not need a code
   // runner. The denial merges with whatever the route already denied; it used
   // to replace the list, which dropped an earlier restriction.
@@ -392,10 +386,10 @@ export function decide(options = {}) {
     const wantsArchitecture = /\b(architecture|layers?|platform stack)\b/i.test(text);
     result.routed.deny = [...new Set([...(result.routed.deny || []), "generate_image", "edit_image"])];
     result.routed.hint = wantsInfographic
-      ? "The user asked for an infographic. Write one ```infographic block with a short title, a single headline number, two to four labelled steps with icons, and one takeaway. Do not also generate an image."
+      ? "The user asked for an infographic. Gather the facts and figures only; do not generate or search for an image. The writer will draw the planned infographic."
       : wantsArchitecture
-        ? "The user asked for a layered architecture. Write one ```architecture block with a title and two to five layers, each with a short name and two to four item cards. Do not call generate_image or edit_image."
-        : "The user asked for a diagram or flowchart. Write a ```flow card with the exact labels, one step per stage; use ```mermaid only if it branches. Do not call generate_image or edit_image; they cannot draw boxes, text or arrows.";
+        ? "The user asked for a layered architecture. Gather the components and relationships only; do not call image tools. The writer will draw the planned architecture."
+        : "The user asked for a diagram or flowchart. Gather the steps, labels and branches only; do not call image tools. The writer will draw the planned diagram.";
   }
   return result;
 }

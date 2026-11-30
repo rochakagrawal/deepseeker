@@ -79,7 +79,7 @@ export function traceRoute(state, turn, routed, limits) {
   trace.question = {
     text: clip(turn?.question?.content || state.questionText || "", 600),
     chars: String(turn?.question?.content || "").length,
-    images: Array.isArray(turn?.resolved?.urls) ? turn.resolved.urls.length : 0,
+    images: Number(turn?.imageCount || (Array.isArray(turn?.resolved?.urls) ? turn.resolved.urls.length : 0)),
     files: Array.isArray(turn?.body?.files) ? turn.body.files.length : 0,
   };
   trace.route = {
@@ -160,8 +160,11 @@ export function traceOutcome(state, { status = "done", error = "" } = {}) {
     tokens: { in: state.promptTokens || 0, out: state.responseTokens || 0 },
     answerChars: answer.length,
     answerWords: answer.trim() ? answer.trim().split(/\s+/).length : 0,
+    sections: (answer.match(/^#{1,3}\s+/gm) || []).length,
+    citationMarkers: (answer.match(/\[\[?\d{1,2}\]?\]/g) || []).length,
     cards: [...new Set([...answer.matchAll(/```([a-z]+)/g)].map((match) => match[1]))],
     sources: (state.sources || []).length,
+    readPages: Number(state.pagesRead ?? (state.evidencePages || []).length),
     verification: state.verification || null,
     // The claim layer was invisible in the trace, so "was the figure checked?"
     // could not be answered. Numeric audit, the model's contradiction verdict,
@@ -244,8 +247,9 @@ export function traceText(trace) {
         `  steps: ${trace.plan.steps.map((step) => `${step.tool}(${step.why})${step.args ? ` ${step.args}` : ""}`).join(" | ")}`,
       );
     }
-    if (trace.plan.prose && trace.plan.prose.maxWords) {
-      lines.push(`  prose: ≤${trace.plan.prose.maxWords} words`);
+    if (trace.plan.prose && (trace.plan.prose.targetWords || trace.plan.prose.maxWords)) {
+      const target = trace.plan.prose.targetWords || trace.plan.prose.maxWords;
+      lines.push(`  prose: ${trace.plan.prose.depth || "standard"} · about ${target} words`);
     }
   }
   if (trace.budget) {
@@ -292,7 +296,7 @@ export function traceText(trace) {
     if ((outcome.cards || []).length > 0) lines.push(`  cards: ${outcome.cards.join(", ")}`);
     if (outcome.verification) {
       lines.push(
-        `  verify: ok=${outcome.verification.ok === true} missing=[${(outcome.verification.missing || []).join(", ")}]`,
+        `  verify: ok=${outcome.verification.ok === true} missing=[${(outcome.verification.missing || []).join(", ")}] forbidden=[${(outcome.verification.forbidden || []).join(", ")}] unexpected=[${(outcome.verification.unexpected || []).join(", ")}]`,
       );
     }
     if (outcome.sources) lines.push(`  sources: ${outcome.sources}`);

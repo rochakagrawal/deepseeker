@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { heuristicIntent, looksLikeForm, parseIntent } from "../src/lib/intent.js";
+import { heuristicIntent, intentPrompt, looksLikeForm, parseIntent, presentationRequests } from "../src/lib/intent.js";
 import { decide } from "../src/lib/policy.js";
 import { flightDateFor, sgtToday } from "../src/lib/flightDate.js";
 
@@ -162,7 +162,7 @@ test("a hinted tool reaches the writer's allow-list", () => {
   assert.ok(image.routed.delegate.includes("generate_image"));
 
   const stepped = readFileSync(new URL("../src/stepped.js", import.meta.url), "utf8");
-  assert.match(stepped, /Array\.isArray\(routed\.delegate\)/);
+  assert.match(stepped, /Array\.isArray\(state\.plan\?\.tools\?\.allow\)/);
 });
 
 test("a form still gets no tools and no delegate", () => {
@@ -194,7 +194,8 @@ test("a diagram request cannot become a generated picture", () => {
   });
   assert.ok(diagram.routed.deny.includes("generate_image"));
   assert.ok(diagram.routed.deny.includes("edit_image"));
-  assert.match(diagram.routed.hint, /```(infographic|mermaid)/);
+  assert.match(diagram.routed.hint, /Gather the facts and figures only/);
+  assert.doesNotMatch(diagram.routed.hint, /```/);
 
   // A real photo request is unaffected.
   const photo = decide({
@@ -204,15 +205,18 @@ test("a diagram request cannot become a generated picture", () => {
   assert.equal(photo.routed.deny, undefined);
 });
 
-test("a landmark keeps its photo verdict and asks for a photograph", () => {
-  // Measured: "what is eiffel tower" came back as text because the visual
-  // verdict was dropped in the answer_directly branch.
+test("a landmark is text unless the current message explicitly asks for a photo", () => {
   const intent = heuristicIntent("what is the eiffel tower");
-  assert.equal(intent.visual, "photo");
+  assert.notEqual(intent.visual, "photo");
   const { routed } = decide({ intent, question: "what is the eiffel tower" });
   assert.equal(routed.tool, "none");
-  assert.equal(routed.visual, "photo");
-  assert.match(routed.hint, /image_search/);
+  assert.notEqual(routed.visual, "photo");
+  assert.doesNotMatch(routed.hint || "", /image_search/);
+
+  const context = [{ role: "user", content: "Tell me about the Eiffel Tower." }];
+  assert.equal(presentationRequests("Photo?", context).photo, true);
+  assert.equal(presentationRequests("Show me how the Eiffel Tower was built.").photo, false);
+  assert.equal(presentationRequests("Generate an image of the Eiffel Tower.").photo, false);
 
   // An explanation is still text: no photograph, no hint.
   const https = decide({
@@ -225,6 +229,16 @@ test("a landmark keeps its photo verdict and asks for a photograph", () => {
   // Directions are not a landmark, even when they name an airport.
   const route = heuristicIntent("How do I get from Changi Airport to Marina Bay by MRT?");
   assert.equal(route.proposed, "transit");
+});
+
+test("the intent prompt makes visual presentation explicit-request only", () => {
+  const prompt = intentPrompt("What is the Eiffel Tower?");
+  assert.match(prompt, /visual: none by default/);
+  assert.match(prompt, /explicit current-turn real-photo request/);
+  assert.match(prompt, /Subject never implies a visual presentation/);
+  assert.match(prompt, /bare 'show me how…' is not one/);
+  assert.doesNotMatch(prompt, /even when they did not ask for a picture/i);
+  assert.doesNotMatch(prompt, /set visual to photo/i);
 });
 
 test("a chart denial merges with the route's own denials", async () => {

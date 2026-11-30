@@ -143,15 +143,17 @@ export function focusedReading(text, query, budget = 8600) {
   const picked = [];
   let size = 0;
   for (const index of order) {
-    const part = parts[index];
-    if (picked.length > 0 && size + part.length > budget) continue;
-    picked.push(index);
-    size += part.length + 1;
+    const separator = picked.length > 0 ? 2 : 0;
+    const room = budget - size - separator;
+    if (room <= 0) break;
+    const piece = parts[index].slice(0, room);
+    picked.push({ index, text: piece });
+    size += piece.length + separator;
     if (size >= budget) break;
   }
-  picked.sort((a, b) => a - b);
+  picked.sort((a, b) => a.index - b.index);
   return {
-    text: picked.map((index) => parts[index]).join("\n\n"),
+    text: picked.map((entry) => entry.text).join("\n\n"),
     // Characters actually returned, not the document's length: the note is a
     // claim about what was examined, so it has to be measurable.
     read: size,

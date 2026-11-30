@@ -488,9 +488,10 @@ mark.ds-hl[data-note='1'] {
   width: 100%;
   height: auto;
   max-height: 420px;
-  aspect-ratio: 16 / 9;
+  aspect-ratio: auto;
   border-radius: 14px;
-  object-fit: cover;
+  /* Preserve portraits/headshots instead of cropping them into a 16:9 banner. */
+  object-fit: contain;
   background: var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.12));
 }
 
@@ -863,7 +864,8 @@ mark.ds-hl[data-note='1'] {
   }
   .ds-place-image {
     width: 100%;
-    height: 180px;
+    height: auto;
+    max-height: 180px;
   }
   .ds-place-stat {
     font-size: 1.6em;
@@ -1418,7 +1420,7 @@ mark.ds-hl[data-note='1'] {
 
 @media (max-width: 520px) {
   .ds-place-image {
-    aspect-ratio: 4 / 3;
+    aspect-ratio: auto;
     max-height: 260px;
   }
 }

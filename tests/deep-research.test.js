@@ -29,13 +29,44 @@ test("the router is told the mode, so its choice can follow it", () => {
   // The mode travels, and so does the attachment count: a plan must know a
   // picture is already attached before it asks for photographs of the words.
   assert.match(engine, /deps\.routeQuestion\(io\.env, question\.content, turn\.context, \{[\s\S]{0,160}deep: turn\.deepResearch/);
-  assert.match(engine, /images: Array\.isArray\(turn\.resolved\?\.parts\)/);
+  assert.match(engine, /images: turn\.imageCount \|\| 0/);
   assert.match(engine, /async function routeQuestion\(env, question, context = \[\], options = \{\}\)/);
   // Deep mode is a policy input now: the classifier says the request needs the
   // web, and the policy asks for the deeper packet.
   const policy = readFileSync(new URL("../src/lib/policy.js", import.meta.url), "utf8");
-  assert.match(policy, /pages: deep \? 4 : 3/);
+  assert.match(policy, /pages: thorough \? 5 : effort === "quick" \? 2 : 3/);
   assert.match(engine, /deep: options\.deep === true/);
+  assert.match(engine, /reasoningMode: options\.reasoningMode \|\| ""/);
+});
+
+test("Deep Think buys five pages while Auto stays at three", async () => {
+  const { decide } = await import("../src/lib/policy.js");
+  const intent = { intent: "lookup", proposed: "web", evidence: "current", confidence: 0.9, effort: "standard" };
+  const question = "What are the current options?";
+  const auto = decide({ intent, question }).routed.args.pages;
+  const high = decide({ intent, question, reasoningMode: "high" }).routed.args.pages;
+  const quick = decide({ intent: { ...intent, effort: "quick" }, question }).routed.args.pages;
+  assert.equal(auto, 3);
+  assert.equal(high, 5);
+  assert.equal(quick, 2);
+});
+
+test("research costing includes the conservative search and page ceiling", async () => {
+  const { toolCost } = await import("../src/mcp.js");
+  assert.ok(toolCost("research", { deep: true, pages: 5 }) >= 40);
+  assert.ok(toolCost("research", { deep: false, pages: 3 }) >= 32);
+});
+
+test("research page allocation covers every sub-question before deepening one", async () => {
+  const { allocateResearchUrls } = await import("../src/mcp.js");
+  const urls = allocateResearchUrls([
+    ["https://a.test", "https://a2.test"],
+    ["https://b.test", "https://b2.test"],
+    ["https://c.test", "https://c2.test"],
+    ["https://d.test", "https://d2.test"],
+  ], 6);
+  assert.deepEqual(urls.slice(0, 4), ["https://a.test", "https://b.test", "https://c.test", "https://d.test"]);
+  assert.deepEqual(urls.slice(4), ["https://a2.test", "https://b2.test"]);
 });
 
 test("a researched answer shows where it came from, from both paths", () => {

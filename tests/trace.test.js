@@ -126,6 +126,20 @@ test("a brief is recorded with its real outline, not with fields it does not hav
   assert.match(traceText(state.trace), /brief=4 sections/);
 });
 
+test("the outcome keeps the full page-read count and verification categories", () => {
+  const state = {
+    trace: newTrace(1000),
+    startedAt: 1000,
+    answerText: "Answer.",
+    evidencePages: [{ url: "https://one.test" }],
+    pagesRead: 15,
+    verification: { ok: false, missing: [], forbidden: ["gallery"], unexpected: [] },
+  };
+  const trace = traceOutcome(state);
+  assert.equal(trace.outcome.readPages, 15);
+  assert.match(traceText(trace), /forbidden=\[gallery\]/);
+});
+
 test("the claim layer is visible in the trace", () => {
   // "Was the figure checked?" had no answer in the record before this.
   const state = {

@@ -81,7 +81,7 @@ export async function verifyClaimsWithModel(env, options = {}) {
   }
 }
 
-async function verifyClaimsWithModelUnsafe(env, { answer, evidence, fetchImpl = fetch } = {}) {
+async function verifyClaimsWithModelUnsafe(env, { answer, evidence, signal, fetchImpl = fetch } = {}) {
   const key = String(env?.GROQ_API_KEY || "").trim();
   if (!key || !String(answer || "").trim() || !String(evidence || "").trim()) return null;
   // Same model fallback as the classifier: a key can lose one model without
@@ -99,7 +99,7 @@ async function verifyClaimsWithModelUnsafe(env, { answer, evidence, fetchImpl = 
           // long answer, which read as "verification unavailable".
           max_tokens: 1200,
         }),
-        signal: AbortSignal.timeout(15000),
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000),
       });
       if (!response.ok) continue;
       const body = await response.json();
@@ -112,6 +112,7 @@ async function verifyClaimsWithModelUnsafe(env, { answer, evidence, fetchImpl = 
         `claim verification failed on ${model}:`,
         error instanceof Error ? error.message : String(error),
       );
+      if (signal?.aborted) return null;
     }
   }
   return null;
@@ -159,7 +160,7 @@ export const citationPrompt = (entries) =>
     ),
   ].join("\n\n");
 
-async function verifyCitationsUnsafe(env, { entries, fetchImpl = fetch } = {}) {
+async function verifyCitationsUnsafe(env, { entries, signal, fetchImpl = fetch } = {}) {
   const key = String(env?.GROQ_API_KEY || "").trim();
   if (!key || !Array.isArray(entries) || entries.length === 0) return null;
   for (const model of GROQ_MODELS) {
@@ -173,7 +174,7 @@ async function verifyCitationsUnsafe(env, { entries, fetchImpl = fetch } = {}) {
           temperature: 0,
           max_tokens: 900,
         }),
-        signal: AbortSignal.timeout(15000),
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000),
       });
       if (!response.ok) continue;
       const body = await response.json();
@@ -181,6 +182,7 @@ async function verifyCitationsUnsafe(env, { entries, fetchImpl = fetch } = {}) {
       if (parsed) return parsed;
     } catch {
       // Try the next model; a null answer means "not checked", not "verified".
+      if (signal?.aborted) return null;
     }
   }
   return null;

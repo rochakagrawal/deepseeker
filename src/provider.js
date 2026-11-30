@@ -65,6 +65,25 @@ export function serverKey(env, provider) {
 
 const TRANSIENT_STATUS = new Set([408, 429, 500, 502, 503, 504]);
 
+function abortableDelay(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason || new DOMException("The operation was aborted.", "AbortError"));
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      reject(signal?.reason || new DOMException("The operation was aborted.", "AbortError"));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 /**
  * The OpenCode gateway occasionally answers 503 "overloaded" for a few seconds.
  * One short retry turns that into a slightly slower answer instead of an error
@@ -76,7 +95,7 @@ async function postProvider(url, options) {
   for (let attempt = 0; ; attempt += 1) {
     const response = await fetch(url, options);
     if (response.ok || attempt >= 2 || !TRANSIENT_STATUS.has(response.status)) return response;
-    await new Promise((resolve) => setTimeout(resolve, attempt === 0 ? 400 : 1200));
+    await abortableDelay(attempt === 0 ? 400 : 1200, options.signal);
   }
 }
 
@@ -182,7 +201,7 @@ async function callProviderOnce({ provider, model, messages, systemPrompt, key, 
     const parsed = Number((/try again in ([\d.]+)s/i.exec(hint) || [])[1]);
     const wait = Math.min(65, Math.max(2, (Number.isFinite(after) && after > 0 ? after : parsed) || 20) + 1);
     console.log(`groq rate limit; waiting ${wait}s`);
-    await new Promise((resolve) => setTimeout(resolve, wait * 1000));
+    await abortableDelay(wait * 1000, signal);
     response = await postProvider(`${base}/chat/completions`, {
       method: "POST",
       headers,
@@ -634,7 +653,7 @@ async function streamProviderOnce({
   // overload into a slower answer instead.
   let response = await sendOnce();
   for (let attempt = 0; attempt < 2 && !response.ok && TRANSIENT_STATUS.has(response.status); attempt += 1) {
-    await new Promise((resolve) => setTimeout(resolve, attempt === 0 ? 400 : 1200));
+    await abortableDelay(attempt === 0 ? 400 : 1200, signal);
     response = await sendOnce();
   }
   if (provider === "groq" && response.status === 429) {
@@ -643,7 +662,7 @@ async function streamProviderOnce({
     const parsed = Number((/try again in ([\d.]+)s/i.exec(hint) || [])[1]);
     const wait = Math.min(65, Math.max(2, (Number.isFinite(after) && after > 0 ? after : parsed) || 20) + 1);
     console.log(`groq rate limit; waiting ${wait}s`);
-    await new Promise((resolve) => setTimeout(resolve, wait * 1000));
+    await abortableDelay(wait * 1000, signal);
     response = await sendOnce();
   }
 

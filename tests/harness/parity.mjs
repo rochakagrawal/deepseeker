@@ -322,6 +322,7 @@ export function setupScenario(scenario) {
     message: scenario.message,
     id: "conv-parity",
     requestId: `turn-${scenario.name}`,
+    ...(scenario.tools ? { tools: true } : {}),
     ...(scenario.fast ? { reasoningEffort: "none" } : {}),
     ...(scenario.reasoningMode ? { reasoningMode: scenario.reasoningMode } : {}),
     ...(scenario.deepThink ? { deepThink: true, thinking: { type: "enabled" } } : {}),

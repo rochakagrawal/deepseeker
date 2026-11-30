@@ -55,6 +55,19 @@ test("the next turn's context carries the previous source", () => {
   assert.equal(context[2].content, "Which invitation are you referring to?");
 });
 
+test("the newest answer carries its depth so an expansion follow-up stays expansive", () => {
+  const context = contextMessages([
+    {
+      role: "assistant",
+      content: "A detailed answer.",
+      answerState: { depth: "detailed", longForm: "advisory", targetWords: 1800, structure: ["options", "trade-offs"] },
+    },
+    { role: "user", content: "Go deeper." },
+  ]);
+  assert.match(context[0].content, /Previous answer shape: detailed advisory; target about 1800 words; sections: options, trade-offs/);
+  assert.match(context[0].content, /follow-up asking to expand or go deeper should keep or increase this depth/);
+});
+
 test("an assistant message without a recorded source is unchanged", () => {
   const context = contextMessages([
     { role: "assistant", content: "A plain answer." },

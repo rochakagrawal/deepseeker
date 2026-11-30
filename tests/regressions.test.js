@@ -237,18 +237,18 @@ test("Enter opens the highlighted row, not one below it", async () => {
   assert.doesNotMatch(app, /sessions\[useSiderKeys\.getState\(\)\.index\]/);
 });
 
-test("a suggested diagram is not a required one", () => {
+test("a classifier diagram suggestion does not enrich a text turn", () => {
   // "What is SocGen's group functions structure" got visual=diagram from the
-  // classifier, the writer explained it in words, and verification failed the
-  // turn for a missing mermaid block.
+  // classifier. The current message did not ask for a diagram, so prose remains
+  // the contract and an unsolicited flow card is rejected.
   const plan = buildPlan({
     intent: { intent: "lookup", proposed: "web", visual: "diagram", evidence: "current", confidence: 0.9 },
     routed: { tool: "research", audit: {} },
     question: "what is socgen group functions structure",
   });
-  assert.equal(plan.presentation.kind, "diagram");
-  assert.equal(plan.presentation.required, false);
+  assert.equal(plan.presentation.kind, "text");
   assert.equal(verifyAnswer(plan, "Group functions are Finance, Risk, Compliance…").ok, true);
+  assert.equal(verifyAnswer(plan, "```flow\n{}\n```").ok, false);
 });
 
 test("tool availability is the user's switch, not the classifier's guess", () => {
@@ -321,16 +321,15 @@ test("the view does not jump when a streamed answer finishes", async () => {
   assert.match(list, /if \(messages\.at\(-1\)\?\.role === 'user'\) \{/);
 });
 
-test("a physical thing gets a photograph", () => {
-  // "What is durian" was answered with text only: the photo rule knew about
-  // landmarks and explicit "show me", not about the classifier's subject.
+test("a physical thing stays text without an explicit photo request", () => {
   const plan = buildPlan({
     intent: { intent: "answer", proposed: "none", subject: "physical", evidence: "stable", confidence: 0.9 },
     routed: { tool: "none", audit: {} },
     question: "What is durian",
   });
-  assert.equal(plan.presentation.kind, "photo");
-  assert.ok(plan.steps.some((step) => step.tool === "image_search"));
+  assert.equal(plan.presentation.kind, "text");
+  assert.equal(plan.steps.some((step) => step.tool === "image_search"), false);
+  assert.ok(plan.presentation.forbiddenTools.includes("image_search"));
 });
 
 test("a bare A to B is a route, not a model round", async () => {
@@ -372,6 +371,8 @@ test("an image query is about the subject, not the word Pictures", async () => {
   assert.ok(step, "image step missing");
   assert.match(step.args.query, /spacex/i);
   assert.doesNotMatch(step.args.query, /^Pictures/i);
+  assert.doesNotMatch(step.args.query, /^place$/i);
+  assert.deepEqual(plan.presentation.allowedCards, ["place", "gallery"]);
 });
 
 test("a finished answer is scrolled into view on desktop", async () => {

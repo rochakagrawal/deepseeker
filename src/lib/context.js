@@ -12,14 +12,15 @@
  */
 
 /** Keep the useful arguments; drop tokens, keys and page bodies. */
-const ARG_KEYS = ["query", "message_id", "thread_id", "url", "flight", "base", "quote", "max_results", "count"];
+const ARG_KEYS = ["query", "queries", "pages", "deep", "focus", "objective", "message_id", "thread_id", "url", "flight", "base", "quote", "from", "to", "date", "max_results", "count"];
 
 function compactArgs(args) {
   const out = {};
   for (const key of ARG_KEYS) {
     const value = args?.[key];
     if (typeof value === "string" && value.trim()) out[key] = value.slice(0, 160);
-    else if (typeof value === "number") out[key] = value;
+    else if (Array.isArray(value)) out[key] = value.filter((entry) => typeof entry === "string").slice(0, 4).map((entry) => entry.slice(0, 120));
+    else if (typeof value === "number" || typeof value === "boolean") out[key] = value;
   }
   return out;
 }
@@ -71,6 +72,12 @@ export function evidenceNote(evidence, { digests = false } = {}) {
   return lines.join("\n");
 }
 
+function answerStateNote(answerState) {
+  if (!answerState?.depth) return "";
+  const structure = Array.isArray(answerState.structure) ? answerState.structure.filter(Boolean).join(", ") : "";
+  return `[Previous answer shape: ${answerState.depth}${answerState.longForm ? ` ${answerState.longForm}` : ""}${answerState.targetWords ? `; target about ${answerState.targetWords} words` : ""}${structure ? `; sections: ${structure}` : ""}. A follow-up asking to expand or go deeper should keep or increase this depth.]`;
+}
+
 /** Messages for the model and the router: text, plus each turn's source. */
 export function contextMessages(messages, { filter = true } = {}) {
   const kept = (Array.isArray(messages) ? messages : []).filter(
@@ -91,9 +98,12 @@ export function contextMessages(messages, { filter = true } = {}) {
       message.role === "assistant"
         ? evidenceNote(message.evidence, { digests: index === lastAssistant })
         : "";
+    const shape =
+      message.role === "assistant" && index === lastAssistant ? answerStateNote(message.answerState) : "";
+    const notes = [note, shape].filter(Boolean).join("\n");
     return {
       role: message.role,
-      content: note ? `${message.content}\n\n${note}` : message.content,
+      content: notes ? `${message.content}\n\n${notes}` : message.content,
     };
   });
 }

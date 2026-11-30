@@ -31,16 +31,25 @@ test("the Groq payload budgets the free-tier tokens", () => {
   assert.match(provider, /groq rate limit; waiting/);
 });
 
-test("the research model does not write when a different writer is chosen", () => {
+test("the research model never becomes the final writer, even when the ids match", () => {
   const engine = readFileSync(new URL("../src/stepped.js", import.meta.url), "utf8");
-  assert.match(engine, /const writerIsDifferent =/);
-  assert.match(engine, /if \(cleaned && !writerIsDifferent\)/);
+  assert.doesNotMatch(engine, /const writerIsDifferent =/);
+  assert.match(engine, /gather prose discarded; writer step owns the answer/);
+  assert.match(engine, /state\.answer = null;\s*\n\s*state\.phase = "write"/);
 });
 
 test("the free Groq writer continues up to four parts", () => {
   const engine = readFileSync(new URL("../src/stepped.js", import.meta.url), "utf8");
   assert.match(engine, /const continuationLimit = writerProvider === "groq" \? 4 : 2/);
   assert.match(engine, /continuations < continuationLimit/);
+});
+
+test("provider backoff and model calls respect abort/deadline signals", () => {
+  const provider = readFileSync(new URL("../src/provider.js", import.meta.url), "utf8");
+  assert.match(provider, /function abortableDelay/);
+  assert.match(provider, /abortableDelay\(wait \* 1000, signal\)/);
+  const engine = readFileSync(new URL("../src/stepped.js", import.meta.url), "utf8");
+  assert.match(engine, /AbortSignal\.any\(\[clientSignal, timeout\]\)/);
 });
 
 test("a continuation keeps the end of the answer", () => {

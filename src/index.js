@@ -39,7 +39,7 @@ import { flightDateFor, flightFollowUp, flightIntent, lastFlightNumber } from ".
 import { chooseIntent, intentPrompt } from "./lib/intent.js";
 import { GEMINI_MODELS, GROQ_MODELS, WRITER_MODEL_IDS } from "./lib/models.js";
 import { decide } from "./lib/policy.js";
-import { buildPlan, verifyAnswer } from "./lib/plan.js";
+import { buildPlan, planWithAvailableTools, verifyAnswer } from "./lib/plan.js";
 import { contextMessages } from "./lib/context.js";
 import { ACTION_TOOLS, TOOLKIT } from "./lib/capabilities.js";
 import { assessEvidence, evidenceBrief, looksLikeQuestionnaire } from "./lib/evidence.js";
@@ -250,6 +250,27 @@ async function resolveImages(env, images, owner = "") {
     }
   }
   return { urls, parts, keys };
+}
+
+/** Rehydrate short /media references only for the model call being made. The
+ * base64 copies live for that request, never in Durable Object turn state. */
+async function hydrateImageMessages(env, messages, cache = new Map()) {
+  return Promise.all((Array.isArray(messages) ? messages : []).map(async (message) => {
+    if (!Array.isArray(message?.content)) return message;
+    const parts = await Promise.all(message.content.map(async (part) => {
+      const url = part?.image_url?.url;
+      if (typeof url !== "string" || !url.startsWith("/media/")) return part;
+      if (!cache.has(url)) {
+        const key = url.slice(1);
+        const object = await env.MEDIA.get(key);
+        if (!object) throw new Error(`An attached image is no longer available: ${key}`);
+        const bytes = new Uint8Array(await object.arrayBuffer());
+        cache.set(url, `data:${object.httpMetadata?.contentType || "image/jpeg"};base64,${toBase64(bytes)}`);
+      }
+      return { ...part, image_url: { ...part.image_url, url: cache.get(url) } };
+    }));
+    return { ...message, content: parts };
+  }));
 }
 
 async function uploadMedia(request, env, owner = "") {
@@ -1550,7 +1571,12 @@ async function prepareTurn(request, env, owner = "") {
     messages: conversation.messages,
   });
 
-  const systemText = [
+  // Context and answer-shape guidance are separate layers. The gather prompt
+  // may add tool-only rules, but the final writer must not inherit them. Keeping
+  // the durable context alone also lets the compact Groq writer retain security,
+  // date, region, memory and attachment facts when its free-tier prompt is
+  // trimmed.
+  const contextText = [
     conversation.systemPrompt,
     compacted.summary ? `Earlier in this conversation (summary):\n${compacted.summary}` : "",
     SECURITY_NOTE,
@@ -1563,10 +1589,6 @@ async function prepareTurn(request, env, owner = "") {
     highlights,
     diagramNote,
     imageNote,
-    // Form, not content: how an answer should be shaped (lib/voice.js), and
-    // what the client can draw (lib/blocks.js).
-    VOICE_NOTE,
-    BLOCK_GUIDE,
     PERSONAL_DATA_NOTE,
     // The answer to a "last four plus date of birth" request, computed here so
     // the model cannot refuse it or miscount it.
@@ -1578,6 +1600,11 @@ async function prepareTurn(request, env, owner = "") {
   ]
     .filter(Boolean)
     .join("\n\n");
+  // Form, not content: how an answer should be shaped (lib/voice.js), and
+  // what the client can draw (lib/blocks.js). The turn plan decides which
+  // cards, if any, are allowed.
+  const shapeText = [VOICE_NOTE, BLOCK_GUIDE].filter(Boolean).join("\n\n");
+  const systemText = [contextText, shapeText].filter(Boolean).join("\n\n");
 
   // The model for this turn is not chosen yet; the compactor uses the cheap
   // title model anyway. A compaction failure must never take the turn with it.
@@ -1705,8 +1732,17 @@ async function prepareTurn(request, env, owner = "") {
       }
     }
   }
+  // The stepped engine serialises this value between alarms. Keep only short
+  // media references there; hydrateImageMessages expands them for each provider
+  // call and drops the base64 copy immediately afterwards.
+  const questionContentRefs = Array.isArray(questionContent)
+    ? [
+        { type: "text", text: body.message },
+        ...resolved.urls.slice(0, MAX_IMAGES_PER_MESSAGE).map((url) => ({ type: "image_url", image_url: { url } })),
+      ]
+    : questionContent;
 
-  return { body, provider, key, groups, tools, useTools, webProvider, toolChoice, generatedImageUrl, imageGenError, conversation, reasoningEffort, effortForTurn, systemText, context, modelForTurn, writerModel, writerProvider, writerKey, researchModel, question, questionContent, visionUsed, resolved, memory, reference, fastRequested, deepResearch, forceSearch, unreadableAttachment: attachmentUnreadable, plan, reasoningMode, region: userRegion };
+  return { body, provider, key, groups, tools, useTools, webProvider, toolChoice, generatedImageUrl, imageGenError, conversation, reasoningEffort, effortForTurn, systemText, contextText, shapeText, context, modelForTurn, writerModel, writerProvider, writerKey, researchModel, question, questionContent, questionContentRefs, visionUsed, resolved, imageCount: resolved.parts.length, memory, reference, fastRequested, deepResearch, forceSearch, unreadableAttachment: attachmentUnreadable, plan, reasoningMode, region: userRegion };
 }
 
 async function chat(request, env, owner = "") {
@@ -2135,32 +2171,6 @@ function threadChars(thread) {
  * a live tail: what the router chose, whether it judged a visual useful, and
  * how many images the evidence packet actually carried.
  */
-/** A chat keeps the visual verdict it was given, so it stops re-rolling. */
-async function cachedVisual(env, conversationId) {
-  if (!conversationId) return "";
-  try {
-    const row = await env.DB.prepare("SELECT value FROM settings WHERE key = ?")
-      .bind(`visual:${conversationId}`)
-      .first();
-    return row?.value === "photo" || row?.value === "diagram" ? row.value : "";
-  } catch {
-    return "";
-  }
-}
-
-async function rememberVisual(env, conversationId, visual) {
-  if (!conversationId || (visual !== "photo" && visual !== "diagram")) return;
-  try {
-    await env.DB.prepare(
-      "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-    )
-      .bind(`visual:${conversationId}`, visual)
-      .run();
-  } catch {
-    // Caching must never break a turn.
-  }
-}
-
 /** Checks every due watch and notifies on a match. Returns how many remain. */
 async function checkWatches(env, options = {}) {
   try {
@@ -2629,6 +2639,7 @@ async function routeQuestion(env, question, context = [], options = {}) {
     question,
     context,
     deep: options.deep === true,
+    reasoningMode: options.reasoningMode || "",
   });
   // One plan per turn: the engine, writer and verifier read this, not the
   // scattered fields of `routed`.
@@ -2641,8 +2652,27 @@ async function routeQuestion(env, question, context = [], options = {}) {
     context,
     images: Number(options.images) || 0,
     region,
+    reasoningMode: options.reasoningMode || "",
+    deepResearch: options.deep === true,
+    previousAnswerState: options.previousAnswerState || null,
   });
   return { ...routed, model, audit, plan };
+}
+
+/** Shape and evidence still matter when no router/tool round is allowed. */
+function planWithoutRouting(question, context = [], options = {}) {
+  const intent = chooseIntent({ question }).intent;
+  return buildPlan({
+    intent,
+    routed: null,
+    question,
+    context,
+    images: Number(options.images) || 0,
+    region: String(options.region || ""),
+    reasoningMode: String(options.reasoningMode || ""),
+    deepResearch: options.deepResearch === true,
+    previousAnswerState: options.previousAnswerState || null,
+  });
 }
 
 /**
@@ -2797,6 +2827,7 @@ export async function streamChat(request, env, owner = "", ctx = null) {
 /** Everything the turn machine needs from the engine, in one place. */
 export const STEP_DEPS = {
   prepareTurn,
+  hydrateImageMessages,
   providerKey,
   serverKey,
   beginTurn,
@@ -2806,9 +2837,9 @@ export const STEP_DEPS = {
   deriveTitle,
   toolInstructions,
   routeQuestion,
+  planWithoutRouting,
+  planWithAvailableTools,
   saveTrace: recordTrace,
-  cachedVisual,
-  rememberVisual,
   executeTool,
   saveMemoryTool,
   recallMemories,

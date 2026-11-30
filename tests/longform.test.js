@@ -15,8 +15,12 @@ test("a full-story request asks for a long answer", () => {
     routed: { tool: "none", audit: {} },
     question: "Give me the full plot synopsis of the 2026 movie The Beast.",
   });
-  assert.equal(plan.prose.maxWords, 900);
+  assert.equal(plan.prose.depth, "detailed");
+  assert.equal(plan.prose.targetWords, 1800);
+  assert.equal(plan.prose.maxWords, 1800);
+  assert.ok(plan.prose.minWords >= 1000);
   assert.deepEqual(plan.prose.structure, ["setup", "turning points", "ending", "what it means"]);
+  assert.deepEqual(plan.prose.coverage, plan.prose.structure);
 });
 
 test("a normal question keeps the short shape", () => {
@@ -47,8 +51,56 @@ test("an open question about options becomes a briefing", () => {
       "I'm building a ChatGPT replacement app. What other features are out there, and which agents or MCP servers can I integrate for free to enhance the value of my app?",
   });
   assert.equal(plan.longForm, "advisory");
-  assert.equal(plan.prose.maxWords, 900);
+  assert.equal(plan.prose.depth, "detailed");
+  assert.equal(plan.prose.targetWords, 1800);
+  assert.equal(plan.prose.maxWords, 1800);
   assert.deepEqual(plan.prose.structure, ["what matters", "named options", "trade-offs", "recommendation"]);
+});
+
+test("an explicit structured briefing is advisory even without the old trigger phrases", () => {
+  const plan = buildPlan({
+    intent: { intent: "answer", proposed: "none" },
+    routed: { tool: "none", audit: {} },
+    question: "Give me a structured briefing on the best free MCP servers to add to a chat app in 2026.",
+  });
+  assert.equal(plan.longForm, "advisory");
+  assert.equal(plan.prose.depth, "exhaustive");
+  assert.equal(plan.prose.targetWords, 2400);
+  assert.deepEqual(plan.prose.structure, ["what matters", "named options", "trade-offs", "recommendation"]);
+});
+
+test("an expansion follow-up never reduces the previous answer depth", () => {
+  const plan = buildPlan({
+    intent: { intent: "follow_up", proposed: "none" },
+    routed: { tool: "none", audit: {} },
+    question: "Expand on that.",
+    previousAnswerState: { depth: "exhaustive", targetWords: 2400 },
+  });
+  assert.equal(plan.prose.depth, "exhaustive");
+  assert.equal(plan.prose.targetWords, 2400);
+});
+
+test("a chart can accompany an explicitly comprehensive explanation", () => {
+  const plan = buildPlan({
+    intent: { intent: "action", proposed: "none" },
+    routed: { tool: "none", audit: {} },
+    question: "Draw a chart of revenue and explain the comprehensive trend, risks and implications.",
+  });
+  assert.equal(plan.presentation.kind, "chart");
+  assert.equal(plan.prose.depth, "exhaustive");
+  assert.equal(plan.prose.targetWords, 2400);
+});
+
+test("High/Max does not inflate a card-led flight answer", () => {
+  const plan = buildPlan({
+    intent: { intent: "lookup", proposed: "flight", effort: "deep" },
+    routed: { tool: "flight", args: { flight: "AI2381" }, audit: {} },
+    question: "Track AI 2381 and explain its status in depth.",
+    reasoningMode: "max",
+  });
+  assert.equal(plan.presentation.kind, "flight");
+  assert.equal(plan.prose.depth, "concise");
+  assert.equal(plan.prose.targetWords, 60);
 });
 
 test("a simple question is not a briefing", () => {

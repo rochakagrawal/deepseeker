@@ -18,7 +18,7 @@ test("no product quotas: tools stay available and budgets are runaway guards", (
 
 test("the writer can call a tool mid answer and continue", () => {
   const stepped = readFileSync(new URL("../src/stepped.js", import.meta.url), "utf8");
-  assert.match(stepped, /const writerTools =\s*\n\s*state\.routed\?\.answerFrom === "conversation" \? \[\] : toolsForRound\(state, turn\.tools\)/);
+  assert.match(stepped, /const writerTools =\s*\n\s*state\.routed\?\.noTools \|\| state\.plan\?\.intent === "form" \|\| state\.routed\?\.answerFrom === "conversation"/);
   assert.match(stepped, /\.\.\.\(writerProvider !== "groq" && writerTools\.length > 0 \? \{ tools: writerTools, toolChoice: "auto" \} : \{\}\)/);
   assert.match(stepped, /while \(\s*Array\.isArray\(answer\.toolCalls\)/);
   assert.match(stepped, /role: "assistant",\s*\n\s*content: answer\.text \|\| null,\s*\n\s*tool_calls: answer\.toolCalls/);

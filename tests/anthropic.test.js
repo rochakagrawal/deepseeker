@@ -398,9 +398,9 @@ test("direct mode: DeepSeek's own API does the search and the thinking (18 Nov)"
   // round with the search nudge instead of the no-tools instruction.
   assert.match(index, /nativeSearch: turn\.provider === "deepseek" && turn\.forceSearch === true && turn\.fastRequested !== true/);
   assert.match(index, /if \(!turn\.useTools \|\| turn\.nativeSearch\) \{/);
-  assert.match(index, /nativeSearch: turn\.nativeSearch,[\s\S]{0,400}onSearch: \(query, results\)/);
+  assert.match(index, /nativeSearch: turn\.nativeSearch &&[\s\S]{0,400}onSearch: \(query, results\)/);
   assert.match(index, /onSearch: \(query, results\) =>/);
-  assert.match(index, /Use the web_search tool first/);
+  assert.match(index, /Use the provider's web search first/);
   assert.doesNotMatch(index, /nativeSearch\s*\n\s*\?\s*`\$\{toolSystem\}/);
   // The tool-activity frames keep their parser shape: numbered, titled, linked.
   assert.match(index, /deps\.searchResultFrames\(io\.send, "web_search", \{ query \}, content\)/);
@@ -515,7 +515,7 @@ test("iOS backgrounding: interrupted, not 'load failed'; instant resume (18 Nov)
   assert.match(store, /RESUMABLE_KINDS = new Set\(\['network', 'interrupted'\]\)/);
   // Direct mode runs no router: native search needs no routing, so the footer
   // never claims a route time for a direct call.
-  assert.match(index, /let routed = turn\.nativeSearch\s*\n\s*\? null\s*\n\s*: await deps\.routeQuestion/);
+  assert.match(index, /let routed = null;\s*\n\s*if \(turn\.useTools && !turn\.nativeSearch\) \{\s*\n\s*routed = await deps\.routeQuestion/);
   // The route log was retired in favour of the trace: one row per turn, not two.
   assert.doesNotMatch(index, /deps\.logRoute/);
   // The service worker is network-first under /app: an update tap always
@@ -682,7 +682,7 @@ test("iOS backgrounding: interrupted, not 'load failed'; instant resume (18 Nov)
   assert.match(store, /RESUMABLE_KINDS = new Set\(\['network', 'interrupted'\]\)/);
   // Direct mode runs no router: native search needs no routing, so the footer
   // never claims a route time for a direct call.
-  assert.match(index, /let routed = turn\.nativeSearch\s*\n\s*\? null\s*\n\s*: await deps\.routeQuestion/);
+  assert.match(index, /let routed = null;\s*\n\s*if \(turn\.useTools && !turn\.nativeSearch\) \{\s*\n\s*routed = await deps\.routeQuestion/);
   assert.doesNotMatch(index, /deps\.logRoute/);
   // The service worker is network-first under /app: an update tap always
   // lands on the new bundle instead of a cached one.

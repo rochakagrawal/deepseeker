@@ -150,7 +150,14 @@ for row in rows:
     verification = outcome.get("verification") or {}
     if verification.get("ok") is False:
         missing = verification.get("missing") or []
-        add("high", "card_missing", "the answer did not contain the required card", ", ".join(map(str, missing)))
+        forbidden = verification.get("forbidden") or []
+        unexpected = verification.get("unexpected") or []
+        if missing:
+            add("high", "card_missing", "the answer did not contain the required card", ", ".join(map(str, missing)))
+        if forbidden:
+            add("high", "forbidden_card", "the answer contained a card the plan forbids", ", ".join(map(str, forbidden)))
+        if unexpected:
+            add("high", "unexpected_card", "the answer contained an unsolicited structured card", ", ".join(map(str, unexpected)))
 
     if outcome.get("status") == "error":
         add("high", "turn_error", "the turn ended in an error", outcome.get("error"))
@@ -176,8 +183,28 @@ for row in rows:
     if rounds >= 4 and calls >= 10:
         add("medium", "heavy_turn", "the turn used four or more model rounds", f"{rounds} rounds, {calls} calls")
 
-    if int(outcome.get("answerWords") or 0) < 12 and outcome.get("status") == "done":
-        add("medium", "empty_answer", "the answer was almost empty", f"{outcome.get('answerWords')} words")
+    words = int(outcome.get("answerWords") or 0)
+    if words < 12 and outcome.get("status") == "done":
+        add("medium", "empty_answer", "the answer was almost empty", f"{words} words")
+
+    prose = plan.get("prose") or {}
+    target = int(prose.get("targetWords") or prose.get("maxWords") or 0)
+    depth = str(prose.get("depth") or "")
+    if outcome.get("status") == "done" and target >= 1000 and words < target * 0.5:
+        add("medium", "shallow_answer", "a detailed answer was less than half its coverage target", f"{words} of about {target} words")
+    if outcome.get("status") == "done" and "sections" in outcome and depth in ("detailed", "exhaustive") and int(outcome.get("sections") or 0) < 2:
+        add("medium", "unstructured_answer", "a detailed answer had fewer than two sections", f"{outcome.get('sections') or 0} sections")
+
+    visual_cards = {"place", "gallery", "map", "flight", "transit", "chart", "flow", "architecture", "mermaid", "infographic"}
+    cards = set(outcome.get("cards") or [])
+    presentation = str(plan.get("presentation") or "")
+    if verification.get("ok") is not False and presentation == "text" and cards & visual_cards:
+        add("high", "unsolicited_card", "a text-plan answer contained an unsolicited visual card", ", ".join(sorted(cards & visual_cards)))
+    if verification.get("ok") is not False and presentation == "photo" and "gallery" in cards:
+        add("medium", "unsolicited_gallery", "a single-photo answer contained a gallery")
+    researched = any(event.get("kind") == "tool" and event.get("name") == "research" for event in events)
+    if researched and "readPages" in outcome and int(outcome.get("sources") or 0) >= 4 and int(outcome.get("readPages") or 0) == 0:
+        add("medium", "snippet_only_evidence", "the citation list is mostly snippets, not pages the engine read", f"{outcome.get('sources')} sources, 0 full pages")
 
     seen = set()
     for event in events:

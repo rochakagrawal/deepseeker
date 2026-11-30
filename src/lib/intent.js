@@ -35,6 +35,140 @@ const result = (intent, topic, proposed, entities = {}, extra = {}) => ({
   ...extra,
 });
 
+const PHOTO_NOUN = "(?:photos?|photographs?|pictures?|images?|galleries|gallery)";
+const VAGUE_FOLLOW_UP =
+  /^(?:(?:show|display|find|get|fetch|see|view)\s+(?:me\s+)?)?(?:(?:some\s+)?(?:photos?|photographs?|pictures?|images?|galleries|gallery)|(?:more|another)\s+(?:photos?|photographs?|pictures?|images?)|more|and|it|that|this|them|tell me more|go on|what about (?:it|that|them))(?:\s+of\s+(?:it|that|this|them))?[\s?!.,]*$/i;
+
+const messageText = (content) => {
+  if (typeof content === "string") return content.trim();
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((part) => (typeof part === "string" ? part : typeof part?.text === "string" ? part.text : ""))
+    .join(" ")
+    .trim();
+};
+
+/** The latest earlier user message that can supply a follow-up's subject. */
+export function previousUserSubject(context = [], current = "") {
+  const currentText = messageText(current).replace(/\s+/g, " ").trim();
+  const messages = Array.isArray(context) ? context : [];
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message?.role !== "user") continue;
+    const text = messageText(message.content).replace(/\s+/g, " ").trim();
+    if (!text || text.length <= 3 || text === currentText || VAGUE_FOLLOW_UP.test(text)) continue;
+    return text;
+  }
+  return "";
+}
+
+const SHOW_ME_HOW = /\bshow\s+(?:me\s+)?how\b/i;
+const EXPLANATION_HOW_TO = new RegExp(
+  `${SHOW_ME_HOW.source}|^\\s*(?:please\\s+)?how\\s+to\\b|\\b(?:explain|describe|tell me)\\s+how\\s+to\\b`,
+  "i",
+);
+const HOW_TO = new RegExp(
+  `${EXPLANATION_HOW_TO.source}|\\bhow\\s+(?:do|can|should|would)\\s+i\\b`,
+  "i",
+);
+
+const structuralAsk = (text, nouns) => {
+  if (HOW_TO.test(text)) return false;
+  const asked = new RegExp(
+    `\\b(draw|create|make|build|design|render|produce|sketch|visuali[sz]e|illustrate|diagram|chart|plot|map out)\\b[^.!?]{0,45}\\b${nouns}\\b`,
+    "i",
+  );
+  const shown = new RegExp(`\\bshow\\s+(?:me\\s+)?(?:a|an|the)?\\s*${nouns}\\b`, "i");
+  return asked.test(text) || shown.test(text);
+};
+
+/**
+ * Presentation requests in the current message. A classifier's subject or
+ * visual hint is deliberately not an input: naming a person, place or product
+ * is not a request for a photograph.
+ */
+export function presentationRequests(question = "", context = []) {
+  const text = String(question || "").replace(/\s+/g, " ").trim();
+  const createImage =
+    !HOW_TO.test(text) &&
+    (/\b(generate|draw|create|make|design|imagine|render|produce|sketch|paint)\s+(?:me\s+)?(?:an?\s+|the\s+)?(?:new\s+)?(?:image|picture|photo|photograph|illustration|logo|artwork|graphic)\b/i.test(
+      text,
+    ) || /\banimate\s+(?:me\s+)?(?:an?\s+|the\s+|this\s+|that\s+)?(?:image|picture|photo|graphic)\b/i.test(text));
+  const editImage =
+    !createImage &&
+    !HOW_TO.test(text) &&
+    (/\b(edit|change|modify|update|restyle)\b[^.!?]{0,40}\b(photo|picture|image|graphic)\b/i.test(text) ||
+      /\b(remove|replace|add)\b[^.!?]{0,50}\b(?:from|in|on|to)\s+(?:this|that|the)\s+(?:photo|picture|image)\b/i.test(text));
+  const generatedImage = createImage || editImage;
+  const imageAction = createImage ? "generate" : editImage ? "edit" : "";
+  const document =
+    !HOW_TO.test(text) &&
+    (/\b(create|make|build|generate|draft|write|prepare|produce)\s+(?:me\s+)?(?:an?\s+|the\s+)?(?:new\s+)?(?:one[- ]page\s+)?(?:pdf|docx|pptx|slides?|one[- ]pager|document|report|spreadsheet|xlsx?|excel|csv)\b/i.test(
+      text,
+    ) ||
+      /\b(turn|convert|export|rewrite|redo|regenerate|reformat|package|compile|assemble)\b[^.!?]{0,65}\b(pdf|docx|pptx|slides?|one[- ]pager|document|report|spreadsheet|xlsx?|excel|csv)\b/i.test(
+        text,
+      ));
+  const chart = !generatedImage && structuralAsk(text, "(?:bar|line|pie|column)?\\s*(?:chart|plot|graph)");
+  const map =
+    !generatedImage &&
+    !HOW_TO.test(text) &&
+    /\b(show|display|open|view|find|get|draw|create|build|generate|produce)\s+(?:me\s+)?(?:a|an|the)?\s*map\b/i.test(text);
+  const infographic = !generatedImage && structuralAsk(text, "(?:infographic|one[- ]pager|visual summary|at a glance)");
+  const architecture = !generatedImage && structuralAsk(text, "(?:architecture|layers?|platform stack)");
+  const diagram =
+    !generatedImage &&
+    structuralAsk(text, "(?:flow\\s*chart|diagram|workflow|architecture|process map|org chart)");
+  const action = generatedImage || document || chart || map || infographic || architecture || diagram;
+
+  // "Show me how…" and how-to questions mention steps, maps and pictures, but
+  // ask for an explanation rather than an asset.
+  const asksToSee =
+    new RegExp(
+      `\\b(show|display|find|get|fetch|send|share|post|give|see|view|search(?:\\s+for)?|look up)\\b[^.!?]{0,55}\\b${PHOTO_NOUN}\\b`,
+      "i",
+    ).test(text) ||
+    new RegExp(`\\b(?:i\\s+(?:want|need)|i'd like|i would like)\\b[^.!?]{0,40}\\b${PHOTO_NOUN}\\b`, "i").test(
+      text,
+    ) ||
+    new RegExp(`^\\s*(?:please\\s+)?(?:a|an|the|some|more|any)?\\s*${PHOTO_NOUN}\\s+of\\s+\\S+`, "i").test(
+      text,
+    );
+  const looksLike =
+    /^\s*(?:please\s+)?what\s+(?:does|do|did)\s+.{2,90}?\s+look(?:s|ed)?\s+like\b/i.test(text) ||
+    /\bshow\s+(?:me\s+)?what\s+.{2,90}?\s+look(?:s|ed)?\s+like\b/i.test(text);
+  const bareFollowUp =
+    VAGUE_FOLLOW_UP.test(text) &&
+    (new RegExp(`^${PHOTO_NOUN}`, "i").test(text) ||
+      new RegExp(`^(?:more|another)\\s+${PHOTO_NOUN}`, "i").test(text));
+  const hasSubject = Boolean(previousUserSubject(context, text));
+  const photo = !action && !HOW_TO.test(text) && (asksToSee || looksLike || (bareFollowUp && hasSubject));
+  const gallery =
+    photo &&
+    (/\bgaller(?:y|ies)\b/i.test(text) ||
+      /\b(?:photos|photographs|pictures|images)\b/i.test(text) ||
+      /\b(?:multiple|several|more|many|a few|a couple of|couple of)\s+(?:of\s+)?(?:photos?|photographs?|pictures?|images?)\b/i.test(
+        text,
+      ) ||
+      /\b(?:\d+|two|three|four|five|six|seven|eight|nine|ten)\s+(?:photos?|photographs?|pictures?|images?)\b/i.test(
+        text,
+      ));
+  return {
+    photo,
+    gallery,
+    generatedImage,
+    imageAction,
+    document,
+    chart,
+    map,
+    infographic,
+    architecture,
+    diagram,
+    howTo: HOW_TO.test(text),
+    explanationHowTo: EXPLANATION_HOW_TO.test(text),
+  };
+}
+
 /**
  * The cases where the answer is obvious without a model call. Returning null
  * means "ask the classifier".
@@ -51,7 +185,10 @@ export function heuristicIntent(question) {
   // "Make a one-page PDF" is an action, deterministically. Left to the
   // classifier it became a text answer, and no document was produced.
   if (
-    /\b(make|create|build|generate|draft|write)\b[\s\S]{0,60}\b(pdf|docx|pptx|slides?|one[- ]pager|document)\b/i.test(
+    /\b(make|create|build|generate|draft|write|prepare|produce)\s+(?:me\s+)?(?:an?\s+|the\s+)?(?:new\s+)?(?:one[- ]page\s+)?(?:pdf|docx|pptx|slides?|one[- ]pager|document)\b/i.test(
+      text,
+    ) ||
+    /\b(turn|convert|export|rewrite|redo|regenerate|reformat|package|compile|assemble)\b[\s\S]{0,60}\b(pdf|docx|pptx|slides?|one[- ]pager|document)\b/i.test(
       text,
     )
   ) {
@@ -129,8 +266,8 @@ export function heuristicIntent(question) {
       if (from && to) return result("lookup", "directions", "transit", { from, to }, { confidence: 0.9 });
     }
   }
-  // A named landmark is a physical thing the reader may never have seen. This
-  // runs last so it cannot steal directions, mail, maths or a flight.
+  // A named landmark is still a text answer. This runs last so it cannot steal
+  // directions, mail, maths or a flight, and it must not imply a photograph.
   const businessUse = /\b(market share|market outlook|revenue|loan|forecast|strategy|analysis|report|pricing)\b/i.test(
     text,
   );
@@ -142,7 +279,7 @@ export function heuristicIntent(question) {
       text,
     )
   ) {
-    return result("answer", "place", "none", {}, { confidence: 0.7, visual: "photo" });
+    return result("answer", "place", "none", {}, { confidence: 0.7 });
   }
   return null;
 }
@@ -173,9 +310,11 @@ export function intentPrompt(question, recent = "", region = "") {
     // A specific real thing is checkable, even when the question sounds like an explanation.
     "- A question about a particular named place, exhibit, product, building or event — how it was built, what it is made of, whether it is natural or artificial, who made it — is verification, not stable: the venue or the maker has published the fact.",
     "- If the user says where they are or what they are looking at, the question is about that specific thing, not about the general category.",
-    "- subject: physical for places, animals, plants, food and machines; person for a named or described individual; process for flows and architectures; data for numbers and lookups; form for questionnaires; abstract otherwise.",
-    "- If the question asks who or what a specific named entity is — a person, company, place, product, species or event — set visual to photo. The reader is trying to picture it. Reserve none for \"what is\" questions about a concept, a practice, code, numbers or an opinion.",
-    "- visual: photo when the question is about a specific identifiable thing a reader would recognise by seeing it — a person, place, building, company, vehicle, machine, animal, plant, dish, product or event — even when they did not ask for a picture. A portrait of a person, a photograph of a landmark, or a picture of a fruit is worth two seconds. Use none for concepts, definitions, code, numbers, opinions and anything where a picture would be decoration.",
+    "- subject: physical for places, animals, plants, food and machines; person for a named or described individual; process for flows and architectures; data for numbers and lookups; form for questionnaires; abstract otherwise. Subject never implies a visual presentation.",
+    "- visual: none by default. A named person, place, company, vehicle, animal, plant, dish, product or event is still a text answer unless the current message explicitly asks to see, find or show a real photograph, picture or image.",
+    "- visual: photo only for an explicit current-turn real-photo request. A bare 'show me how…' is not one. Generate/draw/create image requests are actions, not photo searches; documents, charts, maps, flights and routes also take precedence over photographs. Reputation and verification questions never use photo.",
+    "- visual: diagram only when the current message explicitly asks for a flowchart, diagram, workflow visualization or architecture. Otherwise visual none.",
+    "- An attachment is material to read, not a request for another photo. Use visual none unless the current message explicitly asks for another photograph.",
     "- The user's own Cloudflare account is cloudflare; code on GitHub is github; official Singapore statistics is sg_data; a place on a map is map; a Singapore route is transit.",
     "- A request to produce a document or a picture is action, false, document or image.",
     "- The current message decides. The conversation only fills a missing reference, such as 'what about tomorrow' after a flight.",

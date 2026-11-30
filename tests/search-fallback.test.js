@@ -48,7 +48,7 @@ test("Exa is asked for the goal, not only the words", () => {
   assert.match(source, /objective: goal \}, provider, trace/);
   // The engine fills the goal from the user's question when the model omits it.
   const stepped = readFileSync(new URL("../src/stepped.js", import.meta.url), "utf8");
-  assert.match(stepped, /args = \{ \.\.\.args, objective: String\(turn\.question\.content/);
+  assert.match(stepped, /objective: args\.objective \|\| String\(turn\.question\.content/);
   // The tool exposes it so the writer can say what the search is for.
   assert.match(source, /objective: \{\s*\n\s*type: "string",\s*\n\s*description:\s*\n?\s*"What this search is for/);
 });

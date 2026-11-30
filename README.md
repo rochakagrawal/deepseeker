@@ -13,9 +13,9 @@ pack is [`REVIEW.md`](REVIEW.md); the diagnostics from real turns are in
   Durable Object daily write quotas.
 - **No paid data providers.** Search runs on free indexes (Exa / Tavily keys
   where present, DuckDuckGo as the keyless fallback).
-- **One model family.** `deepseek-v4.1-flash` on both providers (OpenCode Go and
-  the direct API). The stronger model is not wired: it was removed after the
-  cost discussion.
+- **DeepSeek stays the default.** Tool rounds and the default writer use the
+  provider's DeepSeek model. GPT-OSS 120B on Groq is an optional per-device
+  writer; it is never offered as a research model.
 - **No spend without approval.**
 
 ## What a turn does
@@ -26,9 +26,9 @@ POST /v1/chat/stream
     stepped.js: driveTurn → runStep
       prepare   attachments, memory, plan inputs
       route     classifier → policy → TurnPlan → budget
-      gather    required evidence steps, then model tool rounds
-      write     the writer streams inside the plan's budget
-      finish    store, verify, record the trace
+      gather    required evidence steps, then tool-only model rounds
+      write     the selected writer streams the final contracted answer
+      finish    sanitize, verify, store, record the trace
 ```
 
 Decisions are produced once and recorded:
@@ -44,7 +44,7 @@ Decisions are produced once and recorded:
 ## Checks
 
 ```sh
-./check.sh          # syntax, 457 tests, source guards
+./check.sh          # syntax, full test suite, source guards
 ./bench/run.mjs     # twelve question benchmark against the live Worker
 ./trace.sh latest   # the newest turn's decision record, readable
 ```
@@ -62,11 +62,12 @@ The log is capped at 300 turns a day on the free plan and is never pruned.
 
 1. Verification checks structure (cards, numeric support) more than meaning; the
    semantic check runs only for reputation, verification and decision turns.
-2. Research is one packet of 1–5 pages; comparisons are split per side but there
-   is no general sub-question planner.
-3. The writer is a Flash model. That is the largest remaining quality gap.
-4. Prompt over-specification still exists in the brief instructions, though it
-   has been trimmed.
+2. Research allocates pages across the classifier's sub-questions, but there is
+   no open-ended claim planner for arbitrarily large projects.
+3. The default writer is still DeepSeek Flash. GPT-OSS 120B is stronger for long
+   free-tier answers, but its 8k TPM allowance requires multi-part continuations.
+4. The free Groq tier can stop a continuation at its minute limit; the engine
+   keeps the parts already written rather than failing the turn.
 
 ## The Mac panel
 

@@ -13,13 +13,11 @@ const engine = (readFileSync(new URL("../src/index.js", import.meta.url), "utf8"
  * called "none" left the writer with no tools whatsoever, although the
  * ACTION_TOOLS comment promised those tools always stay.
  */
-test("researched turns offer the map next to the reading tools", () => {
-  assert.match(
-    engine,
-    /\.\.\.\(TOOLKIT\[effectiveTool\] \|\| \[\]\),[\s\S]{0,900}?show_map[\s\S]{0,900}?\.\.\.\(state\.visualVerdict/,
-    "show_map must be added to the offered set for research turns",
-  );
+test("research can offer a map, but a text plan removes unsolicited visual tools", () => {
   assert.match(engine, /effectiveTool === "research" \? \["show_map"\] : \[\]/);
+  assert.match(engine, /kind === "text" \|\| kind === "diagram"/);
+  assert.match(engine, /\["image_search", "generate_image", "edit_image", "show_map"\]/);
+  assert.match(engine, /for \(const name of forbiddenVisual\) allowed\.delete\(name\)/);
 });
 
 test("a none verdict still leaves the do-tools attached", () => {

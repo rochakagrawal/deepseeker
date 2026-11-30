@@ -15,6 +15,15 @@ test("a document written as JSON becomes a file, not a code block", () => {
   assert.match(blocks, /Never write a ```document block/);
 });
 
+test("engine document builds require the code group and preserve the unreadable-attachment guard", () => {
+  const stepped = readFileSync(new URL("../src/stepped.js", import.meta.url), "utf8");
+  assert.match(stepped, /function documentBuildAllowed\(turn\)[\s\S]{0,260}turn\?\.groups\?\.code === true/);
+  assert.match(stepped, /turn\?\.unreadableAttachment !== true/);
+  assert.match(stepped, /unreadableAttachment: turn\.unreadableAttachment/);
+  assert.match(stepped, /wantsDocument && documentBuildAllowed\(turn\) && typeof deps\.ensureDocumentLink/);
+  assert.match(stepped, /turn\.unreadableAttachment !== true && typeof deps\.materialiseDocumentBlocks/);
+});
+
 test("the renderer never prints document JSON as code", () => {
   const renderer = readFileSync(
     new URL("../webapp/src/components/markdown/MarkdownAstRenderer.tsx", import.meta.url),

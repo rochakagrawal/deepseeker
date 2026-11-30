@@ -17,6 +17,13 @@ test("every attached image is kept and shown, even past the inline limit", () =>
   assert.match(source, /urls\.push\(stored\.url\);\s*\n\s*keys\.push\(stored\.key\);\s*\n\s*if \(parts\.length < MAX_IMAGES_PER_MESSAGE\)/);
 });
 
+test("stepped state keeps media references and hydrates bytes only for a model call", () => {
+  assert.match(source, /questionContentRefs/);
+  assert.match(source, /hydrateImageMessages\(io\.env, options\.messages, imageCache\)/);
+  assert.match(source, /url\.startsWith\("\/media\/"\)/);
+  assert.doesNotMatch(source, /questionContent: turn\.questionContent,/);
+});
+
 test("the attachment byte budget leaves room for twenty photos", () => {
   const budget = source.match(/const MAX_ATTACHMENT_BYTES = (\d+) \* 1024 \* 1024;/);
   assert.ok(budget, "budget constant is missing");

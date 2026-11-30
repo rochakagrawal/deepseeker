@@ -13,114 +13,247 @@
 
 import { classifyEvidence, looksLikeQuestionnaire } from "./evidence.js";
 import { briefFor } from "./brief.js";
+import { presentationRequests } from "./intent.js";
+
+/** Every fenced language the client can turn into a structured card. */
+const STRUCTURED_CARDS = Object.freeze([
+  "place",
+  "hours",
+  "flow",
+  "mermaid",
+  "compare",
+  "chart",
+  "timeline",
+  "gallery",
+  "stat",
+  "callout",
+  "spec",
+  "infographic",
+  "architecture",
+  "map",
+  "transit",
+  "flight",
+  "document",
+  "pdf",
+]);
+const IMAGE_TOOLS = Object.freeze(["image_search", "generate_image", "edit_image"]);
+const VISUAL_TOOLS = Object.freeze([...IMAGE_TOOLS, "show_map"]);
+const TRUST_ASK =
+  /\b(reputation|reputable|legit(?:imate)?|trustworthy|scam|fraud|phishing|genuine|authentic|fact[- ]?check|hoax|misinformation|debunk|verify|verification|is\s+.{1,50}\s+(?:true|real|fake))\b/i;
+
+const cardPolicy = ({
+  kind,
+  cards = [],
+  required = false,
+  allowedCards = cards,
+  allowTools = [],
+  denyTools = VISUAL_TOOLS,
+  source = "writer",
+}) => ({
+  kind,
+  cards: [...cards],
+  required,
+  source,
+  allowedCards: [...allowedCards],
+  forbiddenCards: STRUCTURED_CARDS.filter((card) => !allowedCards.includes(card)),
+  allowedTools: [...allowTools],
+  forbiddenTools: [...denyTools],
+  tools: {
+    allow: [...allowTools],
+    deny: [...denyTools],
+  },
+});
 
 const CARD_FOR = {
-  flight: { kind: "flight", cards: ["flight"], required: true },
-  transit: { kind: "route", cards: ["transit"], required: true },
-  map: { kind: "map", cards: ["map"], required: false },
-  document: { kind: "document", cards: [], required: false },
-  image: { kind: "image", cards: [], required: false },
-  chart: { kind: "chart", cards: ["chart"], required: true },
-  diagram: { kind: "diagram", cards: ["flow"], required: true },
-  infographic: { kind: "infographic", cards: ["infographic"], required: true },
-  photo: { kind: "photo", cards: ["place", "gallery"], required: true },
-  text: { kind: "text", cards: [], required: false },
+  flight: cardPolicy({
+    kind: "flight",
+    cards: ["flight"],
+    required: true,
+    allowTools: ["flight"],
+    source: "engine",
+  }),
+  transit: cardPolicy({
+    kind: "route",
+    cards: ["transit"],
+    required: true,
+    allowTools: ["transit_route", "mapbox_route"],
+    denyTools: ["image_search", "generate_image", "edit_image", "show_map"],
+    source: "engine",
+  }),
+  map: cardPolicy({
+    kind: "map",
+    cards: ["map"],
+    allowTools: ["show_map"],
+    denyTools: ["image_search", "generate_image", "edit_image"],
+    source: "engine",
+  }),
+  document: cardPolicy({
+    kind: "document",
+    allowTools: ["create_document", "create_file"],
+    source: "engine",
+  }),
+  image: cardPolicy({
+    kind: "image",
+    allowTools: ["generate_image", "edit_image"],
+    denyTools: ["image_search", "show_map"],
+    source: "engine",
+  }),
+  chart: cardPolicy({ kind: "chart", cards: ["chart"], required: true }),
+  diagram: cardPolicy({
+    kind: "diagram",
+    cards: ["flow"],
+    required: true,
+    allowedCards: ["flow", "architecture", "mermaid"],
+  }),
+  architecture: cardPolicy({
+    kind: "diagram",
+    cards: ["architecture"],
+    required: true,
+    allowedCards: ["architecture", "flow", "mermaid"],
+  }),
+  infographic: cardPolicy({ kind: "infographic", cards: ["infographic"], required: true }),
+  text: cardPolicy({
+    kind: "text",
+    denyTools: [
+      ...VISUAL_TOOLS,
+      "create_document",
+      "create_file",
+      "flight",
+      "transit_route",
+      "mapbox_route",
+    ],
+  }),
 };
 
-const chartRequest = (text) => /\b(bar|line|pie|column)?\s*(chart|plot|graph)\b/i.test(text);
-// "Show me what Marina Bay Sands looks like" is a request for a photograph of
-// a real place, not for a generated picture of it. The classifier reads the
-// word "image" and proposes generation; the words say otherwise.
-const photoRequest = (text) =>
-  /\b(show me|what does .{2,60} look like|what do .{2,60} look like|show a (?:photo|picture)|photos? of|pictures? of)\b/i.test(
-    text,
-  );
-const generateRequest = (text) =>
-  /\b(generate|draw|create|make|design|imagine)\b[^.]{0,30}\b(image|picture|illustration|logo|artwork)\b/i.test(text);
-const infographicRequest = (text) =>
-  /\b(infographic|one[- ]pager|visual summary|at a glance)\b/i.test(text);
-const architectureRequest = (text) => /\b(architecture|layers?|platform stack)\b/i.test(text);
-const diagramRequest = (text) =>
-  /\b(flow\s*chart|diagram|workflow|architecture|process map|org chart)\b/i.test(text);
+const photoPresentation = (gallery = false) => ({
+  ...cardPolicy({
+    kind: gallery ? "gallery" : "photo",
+    cards: gallery ? ["place", "gallery"] : ["place"],
+    required: true,
+    allowTools: ["image_search"],
+    denyTools: ["generate_image", "edit_image", "show_map"],
+    source: "engine",
+  }),
+  layout: gallery ? "gallery" : "hero",
+  gallery,
+});
 
 /**
  * What the answer is supposed to contain, decided once.
  *
  * `source` says who supplies the data: the engine pre-runs it, or the writer
  * composes it. A required presentation with `engine` source is guaranteed.
+ * Classifier subject/visual hints are advisory only: the current message must
+ * explicitly request an asset before a visual presentation is planned.
  */
-const presentationFor = ({ routed, intent, question, hasImages = false }) => {
-  const text0 = String(question || "");
-  // Does the sentence ask for a picture, rather than merely mention one?
-  const visualAsk = /\b(draw|show|design|create|make|build|render|produce|sketch|visuali[sz]e|diagram|chart|plot|map out|illustrate)\b/i.test(
-    text0,
-  );
+const presentationFor = ({ routed, intent, question, context = [] }) => {
+  const text = String(question || "");
   // A questionnaire is answered as text even if the router wanted a card.
-  if (looksLikeQuestionnaire(text0)) return { ...CARD_FOR.text, source: "writer" };
+  if (looksLikeQuestionnaire(text)) return { ...CARD_FOR.text, source: "writer" };
+  // A long paste is background, not a fresh request. Only its tail can ask for
+  // an asset, which keeps a quoted "draw a chart" from becoming this turn's card.
+  const requestText = text.length > 800 ? text.slice(-500) : text;
+  const requests = presentationRequests(requestText, context);
+  // "Show me how…" is an explanation, even when the steps mention creating a
+  // file, drawing a chart or finding a picture.
+  if (requests.explanationHowTo) return { ...CARD_FOR.text, source: "writer" };
+
+  // Deterministic actions win before any visual-enrichment rule. In particular,
+  // a generated picture of a place is not a stock-photo search for that place.
   const kind = routed?.tool;
   if (kind === "flight") return { ...CARD_FOR.flight, source: "engine" };
   if (kind === "transit_route" || kind === "mapbox_route") {
     return { ...CARD_FOR.transit, source: "engine" };
   }
   if (kind === "show_map") return { ...CARD_FOR.map, source: "engine" };
-  if (kind === "create_document") return { ...CARD_FOR.document, source: "engine" };
-  if (kind === "generate_image" || kind === "edit_image") {
-    return { ...CARD_FOR.image, source: "engine" };
+  if (kind === "create_document" || kind === "document") {
+    return { ...CARD_FOR.document, source: "engine" };
+  }
+  if (kind === "generate_image" || kind === "edit_image" || kind === "image") {
+    return { ...CARD_FOR.image, imageAction: kind === "edit_image" ? "edit" : "generate", source: "engine" };
   }
 
-  const text = text0;
-  // The attachment is the subject of this turn, so its picture is already here.
-  // "What the hell do I remove this stupid card?" over a screenshot of a Chinese
-  // payment sheet used to be read as "photographs of card removal": an image
-  // search on the words, a gallery of whatever the keywords matched (Apple Pay
-  // screens, a shop front, moving cars) and a place card. Reading the
-  // attachment is the answer; the words name no subject to photograph.
-  if (hasImages && !visualAsk) return { ...CARD_FOR.text, source: "writer" };
-  // A physical thing — a fruit, an animal, a dish, a building — is answered
-  // better with a photograph. The classifier already says physical; using that
-  // is cheaper and more reliable than a list of nouns. "What is durian" was
-  // answered in fifty two words and no picture.
-  if (intent?.subject === "physical" || intent?.subject === "person") {
-    return { ...CARD_FOR.photo, source: "engine" };
+  if (requests.document) return { ...CARD_FOR.document, source: "writer" };
+  if (requests.infographic) return { ...CARD_FOR.infographic, source: "writer" };
+  if (requests.architecture) return { ...CARD_FOR.architecture, source: "writer" };
+  if (requests.diagram) return { ...CARD_FOR.diagram, source: "writer" };
+  if (requests.chart) return { ...CARD_FOR.chart, source: "writer" };
+  if (requests.map) return { ...CARD_FOR.map, source: "writer" };
+  if (requests.generatedImage) return { ...CARD_FOR.image, imageAction: requests.imageAction, source: "writer" };
+  if (requests.photo && photoQuery({ question, intent, context })) {
+    return photoPresentation(requests.gallery);
   }
-  // The classifier's visual verdict comes first: it read the sentence, the
-  // regexes only read words. These branches are the fallback for when the
-  // model said nothing useful, which is common on short or ambiguous asks.
-  if (intent?.visual === "photo" && !generateRequest(text)) {
-    return { ...CARD_FOR.photo, source: "engine" };
-  }
-  if (intent?.visual === "diagram") {
-    // The classifier suggested a diagram; it did not ask for one. A writer that
-    // explains the structure in prose has still answered, and marking the card
-    // required failed the turn (missing=[mermaid]) when it chose words.
-    return { ...CARD_FOR.diagram, required: false, source: "writer" };
-  }
-  // A real subject photographed, not invented: the "show me" case, which was
-  // answered with text before this rule existed.
-  if (photoRequest(text) && !generateRequest(text)) {
-    return { ...CARD_FOR.photo, source: "engine" };
-  }
-  if (intent?.intent === "action" && intent?.proposed === "document") {
-    return { ...CARD_FOR.document, source: "writer" };
-  }
-  if (intent?.intent === "action" && intent?.proposed === "image") {
-    return { ...CARD_FOR.image, source: "writer" };
-  }
-  // A word is not a request. "The architecture spans three regions" in a pasted
-  // background used to force a diagram the writer never drew, and the verifier
-  // then failed the turn. A visual answer needs a verb that asks for one.
-  const pastedBackground = text.length > 800;
-  if (!pastedBackground && visualAsk) {
-    if (infographicRequest(text)) return { ...CARD_FOR.infographic, source: "writer" };
-    if (architectureRequest(text)) {
-      return { kind: "diagram", cards: ["architecture"], required: true, source: "writer" };
-    }
-    if (diagramRequest(text)) {
-      return { ...CARD_FOR.diagram, source: "writer" };
-    }
-    if (chartRequest(text)) return { ...CARD_FOR.chart, source: "writer" };
-  }
+
+  // Explicit tool proposals remain supported when the wording is sparse, but
+  // they cannot override an explicit current-turn photo request above.
+  if (intent?.proposed === "document") return { ...CARD_FOR.document, source: "writer" };
+  if (intent?.proposed === "map") return { ...CARD_FOR.map, source: "writer" };
+  if (intent?.proposed === "image") return { ...CARD_FOR.image, imageAction: requests.imageAction || "generate", source: "writer" };
   return { ...CARD_FOR.text, source: "writer" };
+};
+
+const GENERIC_TOPICS = new Set([
+  "place",
+  "person",
+  "physical",
+  "thing",
+  "subject",
+  "topic",
+  "general",
+  "unknown",
+  "current information",
+  "landmark",
+  "attraction",
+  "entity",
+  "product",
+  "company",
+  "animal",
+  "vehicle",
+  "event",
+  "photo",
+  "picture",
+  "image",
+  "gallery",
+]);
+const VAGUE_PHOTO_QUERY =
+  /^(?:(?:show|display|find|get|fetch|see|view)\s+(?:me\s+)?)?(?:(?:some|more|another)\s+)?(?:photos?|photographs?|pictures?|images?|galleries|gallery)(?:\s+(?:please|of\s+(?:it|that|this|them)))?[\s?!.,]*$/i;
+const VAGUE_CONTEXT =
+  /^(?:more|and|it|that|this|them|tell me more|go on|what about (?:it|that|them))[\s?!.,]*$/i;
+const ACTION_QUERY =
+  /\b(generate|draw|create|make|design|render|produce|sketch|paint|edit|change|modify|update|animate|write|draft|build|prepare|export|turn|convert)\b/i;
+const ACTION_ASSET =
+  /\b(image|picture|photo|photograph|illustration|logo|artwork|graphic|pdf|docx|pptx|document|report|chart|graph|map|flowchart|diagram|infographic|architecture)\b/i;
+
+const contextText = (content) => {
+  if (typeof content === "string") return content.trim();
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((part) => (typeof part === "string" ? part : typeof part?.text === "string" ? part.text : ""))
+    .join(" ")
+    .trim();
+};
+
+const cleanPhotoSubject = (value) =>
+  String(value || "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^\s*(?:please\s+)?(?:can|could|would|will)\s+(?:you\s+)?/i, "")
+    .replace(/^\s*(?:i\s+(?:want|need)(?:\s+to\s+see)?|i'd like to see|i would like to see)\s+/i, "")
+    .replace(/^\s*(?:show|display|find|get|fetch|send|share|post|give|see|view|search(?:\s+for)?|look up)\s+(?:me\s+)?/i, "")
+    .replace(/^\s*(?:(?:a|an|the|some|more|another)\s+)?(?:photo\s+gallery|gallery|photos?|photographs?|pictures?|images?)\s*(?:of|showing|for)?\s*/i, "")
+    .replace(/^what\s+(?:does|do|did)\s+(.+?)\s+look(?:s|ed)?\s+like$/i, "$1")
+    .replace(/^what\s+(.+?)\s+look(?:s|ed)?\s+like$/i, "$1")
+    .replace(/^\s*(?:what|who|where|when|why|how)\s+(?:is|are|was|were)\s+/i, "")
+    .replace(/^\s*(?:tell me about|tell me|describe|explain)\s+/i, "")
+    .replace(/^\s*(?:a|an|the)\s+/i, "")
+    .replace(/\b(?:photos?|photographs?|pictures?|images?)\s+(?:request|please|search)\b/gi, "")
+    .replace(/[\s?!.,]+$/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+const usableSubject = (value) => {
+  const subject = cleanPhotoSubject(value);
+  return subject && !GENERIC_TOPICS.has(subject.toLowerCase()) ? subject : "";
 };
 
 /**
@@ -128,31 +261,38 @@ const presentationFor = ({ routed, intent, question, hasImages = false }) => {
  *
  * "Pictures ?" is a follow up, not a subject: searching it returns stock
  * photographs of people holding cameras. The subject is what the previous
- * message was about.
+ * user message was about, never a generic classifier topic such as "place".
+ * Generation/action requests are returned intact; photo-word cleanup applies
+ * only to real-photo lookup wording.
  */
 export function photoQuery({ question = "", intent = null, context = [] } = {}) {
-  const text = String(question || "").trim();
-  const words = text.split(/\s+/).filter(Boolean);
-  const vague = words.length <= 3 || /^(pictures?|photos?|images?|show me|more|and)\b/i.test(text);
-  const previous = [...(Array.isArray(context) ? context : [])]
-    .reverse()
-    .find((message) => message?.role === "user" && String(message.content || "").trim().length > 3);
-  const topic = String(intent?.topic || "").trim();
-  const chosen = vague
-    ? String(previous?.content || topic || text)
-    : topic || text;
-  return chosen
-    .replace(/^\s*(what|who|where|when|why|how)\s+(is|are|was|were)\s+/i, "")
-    .replace(/\b(pictures?|photos?|images?)\s*(request|please)?\b/gi, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 120);
+  const text = String(question || "").replace(/\s+/g, " ").trim();
+  if (ACTION_QUERY.test(text) && ACTION_ASSET.test(text)) {
+    return text.replace(/[\s?!.,]+$/g, "").slice(0, 120);
+  }
+
+  const vague = VAGUE_PHOTO_QUERY.test(text);
+  const previous = [];
+  const messages = Array.isArray(context) ? context : [];
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message?.role !== "user") continue;
+    const content = contextText(message.content).replace(/\s+/g, " ").trim();
+    if (!content || content === text || VAGUE_PHOTO_QUERY.test(content) || VAGUE_CONTEXT.test(content)) continue;
+    const subject = usableSubject(content);
+    if (subject) previous.push(subject);
+  }
+
+  const topic = usableSubject(intent?.topic);
+  const chosen = vague ? previous[0] || topic || text : topic || text;
+  return usableSubject(chosen || text).slice(0, 120);
 }
 
 /** The steps the engine runs before the writer is asked to answer. */
 const stepsFor = ({ routed, presentation, question, evidence, intent, context = [], region = "" }) => {
   const steps = [];
-  if (routed?.tool && routed.tool !== "none") {
+  const deniedTools = new Set(presentation.tools?.deny || []);
+  if (routed?.tool && routed.tool !== "none" && !deniedTools.has(routed.tool)) {
     const args = { ...(routed.args || {}), ...(region ? { region } : {}) };
     // The classifier's decomposition of a multi-part question: one search per
     // part. It only shapes the routed research call; it does not create one.
@@ -164,10 +304,11 @@ const stepsFor = ({ routed, presentation, question, evidence, intent, context = 
     ) {
       args.queries = intent.queries;
     }
+    if (routed.tool === "image_search" && ["photo", "gallery"].includes(presentation.kind)) {
+      args.count = presentation.kind === "gallery" ? 6 : 1;
+    }
     steps.push({ tool: routed.tool, args, why: "routed", required: true });
   }
-  // A landmark without a photograph is an incomplete answer, not a style
-  // choice. One search returns six pictures: the hero and the grid.
   // Evidence is a step, not advice in a prompt. The evidence policy decides
   // whether the answer needs checking; this runs it before the writer.
   if (evidence.required) {
@@ -181,10 +322,16 @@ const stepsFor = ({ routed, presentation, question, evidence, intent, context = 
   // the writer — the one model that had the thread — was allowed to look at it.
   // The requirement now travels in `plan.evidence` for the writer and the
   // verifier, and a correction runs if the answer arrives with no source.
-  if (presentation.kind === "photo" && !steps.some((step) => step.tool === "image_search")) {
+  if (
+    ["photo", "gallery"].includes(presentation.kind) &&
+    !steps.some((step) => step.tool === "image_search")
+  ) {
     steps.push({
       tool: "image_search",
-      args: { query: photoQuery({ question, intent, context }), count: 6 },
+      args: {
+        query: photoQuery({ question, intent, context }),
+        count: presentation.kind === "gallery" ? 6 : 1,
+      },
       why: "presentation",
       required: true,
     });
@@ -195,7 +342,7 @@ const stepsFor = ({ routed, presentation, question, evidence, intent, context = 
 const subjectKind = ({ intent, presentation }) => {
   if (intent?.subject) return intent.subject;
   if (intent?.intent === "form") return "form";
-  if (presentation.kind === "photo") return "physical";
+  if (presentation.kind === "photo" || presentation.kind === "gallery") return "physical";
   if (presentation.kind === "chart") return "data";
   if (presentation.kind === "diagram" || presentation.kind === "infographic") return "process";
   if (presentation.kind === "flight" || presentation.kind === "route") return "data";
@@ -209,6 +356,7 @@ const proseFor = (presentation) => {
     case "route":
       return { maxWords: 45, structure: ["one practical sentence"] };
     case "photo":
+    case "gallery":
       return {
         maxWords: 220,
         structure: ["one-sentence definition", "key facts", "why it matters", "what to do there"],
@@ -223,11 +371,116 @@ const proseFor = (presentation) => {
   }
 };
 
+const DEPTH_TARGETS = Object.freeze({ concise: 220, standard: 550, detailed: 1000, exhaustive: 2400 });
+const DEPTH_COVERAGE = Object.freeze({
+  concise: ["direct answer", "essential context"],
+  standard: ["direct answer", "reasoning", "concrete example", "practical next step"],
+  detailed: [
+    "direct answer",
+    "developed reasoning",
+    "specific examples",
+    "trade-offs and caveats",
+    "practical implications",
+  ],
+  exhaustive: [
+    "executive summary",
+    "key concepts and findings",
+    "detailed analysis",
+    "examples and implementation detail",
+    "alternatives and trade-offs",
+    "risks and caveats",
+    "recommendation and next steps",
+  ],
+});
+
+const proseContract = ({ presentation, question, intent, reasoningMode = "", deepResearch = false, longForm = "", previousAnswerState = null }) => {
+  const base = proseFor(presentation);
+  // Flight/route prose has a hard card-led cap. Other cards (chart, photo,
+  // infographic) may still accompany an explicitly comprehensive explanation.
+  if (presentation.kind === "flight" || presentation.kind === "route") {
+    return {
+      depth: "concise",
+      targetWords: base.maxWords,
+      minWords: 0,
+      structure: [...base.structure],
+      coverage: [...base.structure],
+      maxWords: base.maxWords,
+    };
+  }
+  const text = String(question || "");
+  const exhaustiveAsk =
+    /\b(structured briefing|explain comprehensively|comprehensively|comprehensive|exhaustive(?:ly)?)\b/i.test(
+      text,
+    );
+  const detailedAsk =
+    /\b(compare in depth|in depth|pros and cons|detailed guide|more details?|expand(?:ed|ing)?(?:\s+(?:on|that|this|it))?|go deeper|deep dive)\b/i.test(
+      text,
+    );
+  let depth = "standard";
+  if (exhaustiveAsk || deepResearch || reasoningMode === "max" || intent?.effort === "deep") {
+    depth = "exhaustive";
+  } else if (detailedAsk || reasoningMode === "high") {
+    depth = "detailed";
+  } else if (reasoningMode === "low" || intent?.effort === "quick" || (!longForm && text.length < 80)) {
+    depth = "concise";
+  }
+  const expansionAsk = /\b(expand(?:ed|ing)?(?:\s+(?:on|that|this|it))?|more details?|go deeper|tell me more)\b/i.test(text);
+  const depthRank = { concise: 0, standard: 1, detailed: 2, exhaustive: 3 };
+  if (expansionAsk && depthRank[previousAnswerState?.depth] > depthRank[depth]) {
+    depth = previousAnswerState.depth;
+  }
+  const depthRequested =
+    exhaustiveAsk ||
+    detailedAsk ||
+    deepResearch ||
+    ["max", "high", "low"].includes(reasoningMode) ||
+    ["deep", "quick"].includes(intent?.effort);
+  if (longForm && depth !== "exhaustive") depth = "detailed";
+
+  let targetWords;
+  if (longForm) targetWords = depth === "exhaustive" ? DEPTH_TARGETS.exhaustive : 1800;
+  else if (depthRequested || presentation.kind === "text") targetWords = DEPTH_TARGETS[depth];
+  else targetWords = base.maxWords;
+
+  let structure = [...base.structure];
+  if (longForm === "story") structure = ["setup", "turning points", "ending", "what it means"];
+  else if (longForm === "advisory") {
+    structure = ["what matters", "named options", "trade-offs", "recommendation"];
+  } else if (structure.length === 0) {
+    structure = [...DEPTH_COVERAGE[depth]];
+  }
+  const minWords =
+    targetWords >= 1800
+      ? Math.round((targetWords * 0.65) / 50) * 50
+      : targetWords >= 1000
+        ? 650
+        : 0;
+  return {
+    depth,
+    targetWords,
+    minWords,
+    structure,
+    coverage: [...structure],
+    // Kept for older callers. The engine treats this as a target alongside
+    // targetWords, never as a hard truncation point.
+    maxWords: targetWords,
+  };
+};
+
 /**
  * Build the plan. `decide()` remains the policy authority; this shapes its
  * answer into the contract the engine and renderer read.
  */
-export function buildPlan({ intent, routed, question, context = [], images = 0, region = "" } = {}) {
+export function buildPlan({
+  intent,
+  routed,
+  question,
+  context = [],
+  region = "",
+  reasoningMode = "",
+  deepResearch = false,
+  previousAnswerState = null,
+} = {}) {
   // The intent travels too: "is this positively about this conversation or
   // settled knowledge?" is a judgement only the classifier can make.
   const evidence = classifyEvidence(question, { routed, modelMode: intent?.evidence, intent });
@@ -259,10 +512,13 @@ export function buildPlan({ intent, routed, question, context = [], images = 0, 
       minimumEvidence: "any",
     });
   }
-  let presentation = presentationFor({ routed, intent, question, hasImages: Number(images) > 0 });
-  // A trust question is an evidence question, not a picture question.
-  const trustQuestion = evidence.mode === "reputation" || evidence.mode === "verification";
-  if (trustQuestion && presentation.kind === "photo") {
+  let presentation = presentationFor({ routed, intent, question, context });
+  // A trust question is an evidence question, not a picture question. Check the
+  // wording as well as the evidence mode: a conversational follow-up can be
+  // forced to stable evidence while still asking whether a sender is genuine.
+  const trustQuestion =
+    evidence.mode === "reputation" || evidence.mode === "verification" || TRUST_ASK.test(String(question || ""));
+  if (trustQuestion && (presentation.kind === "photo" || presentation.kind === "gallery")) {
     presentation = { ...CARD_FOR.text, source: "writer" };
   }
   // A private or provider-backed tool is its own evidence: the calendar, the
@@ -299,7 +555,19 @@ export function buildPlan({ intent, routed, question, context = [], images = 0, 
   // the question. A web-shaped question used to remove Gmail here, which turned
   // "which invitation do you mean?" — a follow-up about mail just read — into a
   // web search. An unused tool costs nothing; a missing one costs the answer.
-  const steps = stepsFor({ routed, presentation, question, evidence, intent, context, region });
+  const deniedTools = new Set([
+    ...(Array.isArray(routed?.deny) ? routed.deny : []),
+    ...(presentation.forbiddenTools || presentation.tools?.deny || []),
+    ...(trustQuestion ? IMAGE_TOOLS : []),
+  ]);
+  const allowedTools = new Set([
+    ...(Array.isArray(routed?.delegate) ? routed.delegate : []),
+    ...(presentation.allowedTools || presentation.tools?.allow || []),
+  ]);
+  for (const tool of deniedTools) allowedTools.delete(tool);
+  const steps = stepsFor({ routed, presentation, question, evidence, intent, context, region }).filter(
+    (step) => !deniedTools.has(step.tool),
+  );
   // A multi-part decision gets a sectioned brief instead of a compact answer.
   // A questionnaire is never a brief: its sections are the user's questions,
   // not an argument to build.
@@ -317,10 +585,19 @@ export function buildPlan({ intent, routed, question, context = [], images = 0, 
   const advisory =
     !fullStory &&
     questionText.length > 80 &&
-    /\b(what (?:other )?(?:features|options|tools|servers|apis|integrations) (?:are|is) (?:out there|available)|what else (?:is|is there|are there)|what are the options|recommend|suggest|what would you|how would you|help me (?:choose|decide|plan)|landscape|ecosystem|best way to|what should i (?:build|integrate|use))\b/i.test(
+    /\b(what (?:other )?(?:features|options|tools|servers|apis|integrations) (?:are|is) (?:out there|available)|what else (?:is|is there|are there)|what are the options|recommend|suggest|what would you|how would you|help me (?:choose|decide|plan)|landscape|ecosystem|best way to|what should i (?:build|integrate|use)|structured briefing|pros and cons|compare\b.{0,80}\bin depth)\b/i.test(
       questionText,
     );
   const longForm = fullStory ? "story" : advisory ? "advisory" : "";
+  const prose = proseContract({
+    presentation,
+    question: questionText,
+    intent,
+    reasoningMode,
+    deepResearch: deepResearch === true,
+    longForm,
+    previousAnswerState,
+  });
   const plan = {
     version: 1,
     intent: intent?.intent || "answer",
@@ -328,50 +605,123 @@ export function buildPlan({ intent, routed, question, context = [], images = 0, 
     subject: { kind: subjectKind({ intent, presentation }) },
     steps,
     tools: {
-      allow: Array.isArray(routed?.delegate) ? [...routed.delegate] : [],
-      // Only the policy's own reasons remain: a form takes no tools, a trust
-      // question takes no pictures. Nothing here is decided by the classifier.
-      deny: [...new Set([...(Array.isArray(routed?.deny) ? routed.deny : [])])],
+      allow: [...allowedTools],
+      deny: [...deniedTools],
     },
     presentation,
     evidence,
     brief,
-    prose: longForm
-      ? {
-          maxWords: 900,
-          structure:
-            longForm === "story"
-              ? ["setup", "turning points", "ending", "what it means"]
-              : ["what matters", "named options", "trade-offs", "recommendation"],
-        }
-      : proseFor(presentation),
+    prose,
     longForm,
     audit: routed?.audit || {},
   };
-  // A trust check is about evidence, not pictures: a photograph of the sender
-  // proves nothing and costs a search.
-  if (trustQuestion) {
-    plan.tools.deny = [
-      ...new Set([...plan.tools.deny, "image_search", "generate_image", "edit_image"]),
-    ];
-  }
   return plan;
+}
+
+/** Remove steps/tools the request did not actually offer. If a required asset
+ * tool is unavailable, fall back to text rather than promising a missing card. */
+export function planWithAvailableTools(plan, offeredNames) {
+  if (!plan) return plan;
+  const offered = offeredNames instanceof Set ? offeredNames : new Set(Array.isArray(offeredNames) ? offeredNames : []);
+  const steps = (plan.steps || []).filter((step) => offered.has(step.tool));
+  const allow = (plan.tools?.allow || []).filter((tool) => offered.has(tool));
+  let presentation = plan.presentation;
+  const assetKinds = new Set(["photo", "gallery", "image", "document", "map", "flight", "route"]);
+  const requiredTools = presentation?.allowedTools || presentation?.tools?.allow || [];
+  const missingAssetTool =
+    presentation?.kind === "image"
+      ? !["generate_image", "edit_image"].some((tool) => offered.has(tool))
+      : presentation?.kind === "document"
+        ? !["create_document", "create_file"].some((tool) => offered.has(tool))
+        : presentation?.kind === "route"
+          ? !["transit_route", "mapbox_route"].some((tool) => offered.has(tool))
+          : requiredTools.some((tool) => !offered.has(tool));
+  if (assetKinds.has(presentation?.kind) && missingAssetTool) {
+    presentation = { ...CARD_FOR.text, source: "writer" };
+  }
+  return {
+    ...plan,
+    steps,
+    presentation,
+    tools: { allow, deny: [...new Set(plan.tools?.deny || [])] },
+  };
 }
 
 /** Fenced blocks present in an answer, by language. */
 export function cardsIn(text) {
-  return new Set([...String(text || "").matchAll(/```([a-z]+)/g)].map((match) => match[1]));
+  return new Set(
+    [...String(text || "").matchAll(/```([A-Za-z][\w-]*)/g)].map((match) => match[1].toLowerCase()),
+  );
 }
 
+const PLAIN_FENCES = new Set(["", "text", "txt", "plain", "plaintext"]);
+const inferredCard = (body) => {
+  const value = String(body || "").replace(/^(?:TRANSITBLOCK|FLIGHTBLOCK|MAPBLOCK|SPECBLOCK):\s*/m, "").trim();
+  if (!value.startsWith("{")) return "";
+  try {
+    const parsed = JSON.parse(value);
+    if (!parsed || typeof parsed !== "object") return "";
+    if (typeof parsed.flight === "string") return "flight";
+    if (parsed.from && parsed.to && Array.isArray(parsed.options)) return "transit";
+    if (Array.isArray(parsed.layers)) return "architecture";
+    if (Array.isArray(parsed.steps) && (parsed.hero || parsed.title)) return "infographic";
+    if (Array.isArray(parsed.labels) && Array.isArray(parsed.values)) return "chart";
+    if (typeof parsed.name === "string" && (Array.isArray(parsed.facts) || parsed.image)) return "place";
+    if (Array.isArray(parsed.images)) return "gallery";
+    if (Array.isArray(parsed.rows)) return "spec";
+    if (parsed.left && parsed.right) return "compare";
+    if (Array.isArray(parsed.events)) return "timeline";
+    if (Array.isArray(parsed.stats)) return "stat";
+    if (parsed.kind && parsed.text) return "callout";
+  } catch {
+    return "";
+  }
+  return "";
+};
+
+/** The renderer and sanitizer must agree on what a fence means. */
+export function cardKindForFence(language, body) {
+  const lang = String(language || "").toLowerCase();
+  if (STRUCTURED_CARDS.includes(lang)) return lang;
+  return PLAIN_FENCES.has(lang) ? inferredCard(body) : "";
+}
+
+/** Structured cards, including card JSON the renderer guesses from a plain fence. */
+const structuredCardsIn = (text) => {
+  const cards = new Set();
+  const pattern = /```([A-Za-z][\w-]*)?[^\S\r\n]*\r?\n([\s\S]*?)```/g;
+  let match = pattern.exec(String(text || ""));
+  while (match) {
+    const kind = cardKindForFence(match[1] || "", match[2]);
+    if (kind) cards.add(kind);
+    match = pattern.exec(String(text || ""));
+  }
+  return cards;
+};
+
 /**
- * Does the answer contain what the plan said it must?
+ * Does the answer contain what the plan said it must, and only what it allowed?
  *
  * This is deterministic: no second model call, no opinion. A missing required
- * card is a failed post-condition, and the route log records it.
+ * card, a forbidden card, or an unsolicited structured card in a text answer is
+ * a failed post-condition. Ordinary markdown and ordinary code fences are not
+ * cards and remain valid.
  */
 export function verifyAnswer(plan, text) {
-  const cards = cardsIn(text);
-  const required = plan?.presentation?.required ? plan.presentation.cards : [];
+  const fenced = cardsIn(text);
+  const cards = structuredCardsIn(text);
+  const presentation = plan?.presentation || {};
+  const required = presentation.required && Array.isArray(presentation.cards) ? presentation.cards : [];
+  const allowed = Array.isArray(presentation.allowedCards)
+    ? presentation.allowedCards
+    : presentation.kind === "text"
+      ? []
+      : required;
+  const forbiddenPolicy = Array.isArray(presentation.forbiddenCards)
+    ? presentation.forbiddenCards
+    : presentation.kind === "text"
+      ? STRUCTURED_CARDS
+      : [];
   // A native flow card and a Mermaid block are both a diagram.
   const alternatives = {
     mermaid: ["mermaid", "flow"],
@@ -381,10 +731,15 @@ export function verifyAnswer(plan, text) {
   const missing = required.filter(
     (card) => !(alternatives[card] || [card]).some((name) => cards.has(name)),
   );
+  const forbidden = [...new Set(forbiddenPolicy.filter((card) => cards.has(card)))];
+  const unexpected =
+    presentation.kind === "text" ? [...cards].filter((card) => !allowed.includes(card)) : [];
   return {
-    ok: missing.length === 0,
-    cards: [...cards],
+    ok: missing.length === 0 && forbidden.length === 0 && unexpected.length === 0,
+    cards: [...new Set([...fenced, ...cards])],
     missing,
+    forbidden,
+    unexpected,
   };
 }
 
@@ -393,11 +748,34 @@ export function assertPlanShape(plan) {
   const problems = [];
   if (!plan || typeof plan !== "object") problems.push("plan is not an object");
   if (!plan?.presentation?.kind) problems.push("no presentation kind");
+  if (
+    !Array.isArray(plan?.presentation?.cards) ||
+    !Array.isArray(plan?.presentation?.allowedCards) ||
+    !Array.isArray(plan?.presentation?.forbiddenCards)
+  ) {
+    problems.push("no presentation card allow/forbid policy");
+  }
+  if (
+    !Array.isArray(plan?.presentation?.allowedTools) ||
+    !Array.isArray(plan?.presentation?.forbiddenTools)
+  ) {
+    problems.push("no presentation tool allow/forbid policy");
+  }
   if (!Array.isArray(plan?.steps)) problems.push("no steps array");
   if (!plan?.tools || !Array.isArray(plan.tools.allow) || !Array.isArray(plan.tools.deny)) {
     problems.push("no tools allow/deny");
   }
   if (!plan?.prose || typeof plan.prose.maxWords !== "number") problems.push("no prose budget");
+  if (!["concise", "standard", "detailed", "exhaustive"].includes(plan?.prose?.depth)) {
+    problems.push("no prose depth");
+  }
+  if (
+    typeof plan?.prose?.targetWords !== "number" ||
+    typeof plan?.prose?.minWords !== "number" ||
+    !Array.isArray(plan?.prose?.coverage)
+  ) {
+    problems.push("no executable prose coverage contract");
+  }
   if (!plan?.evidence || typeof plan.evidence.mode !== "string") problems.push("no evidence policy");
   return problems;
 }
