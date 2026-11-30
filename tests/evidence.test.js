@@ -56,6 +56,14 @@ test("the brief tells the writer how strong the evidence is", () => {
   assert.equal(evidenceBrief(stable, assessEvidence(stable, [])), "");
 });
 
+test("explanatory background may use established knowledge without refusing sections", () => {
+  const evidence = { ...classifyEvidence("What is the backstory of the Odyssey?"), allowKnowledge: true };
+  const brief = evidenceBrief(evidence, assessEvidence(evidence, ["https://example.com"]));
+  assert.match(brief, /Use established knowledge/);
+  assert.match(brief, /Do not refuse a whole section/);
+  assert.doesNotMatch(brief, /use only what the sources establish/i);
+});
+
 test("press releases and directories are not independent reporting", () => {
   const evidence = classifyEvidence("Is gspeakers.com reputable?");
   const thin = assessEvidence(evidence, [

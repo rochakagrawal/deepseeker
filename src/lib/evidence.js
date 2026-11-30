@@ -303,12 +303,21 @@ export function evidenceBrief(evidence, assessment) {
   if (!evidence?.required) return "";
   const lines = [
     `Evidence check: ${assessment.sufficiency} (${assessment.reason}).`,
-    `Required claims: ${evidence.claimsToVerify.join(", ")}.`,
     `Sources: ${assessment.domains.join(", ") || "none"}.`,
-    "Rules: use only what the sources establish. The subject's own website proves existence, not reputation. If sufficiency is weak or unavailable, say plainly what could not be verified and qualify the conclusion; never call it verified.",
-    "Do not introduce a figure that is not in the sources or in the question. If the answer needs a number the evidence does not contain, write the answer without it or mark it as an estimate.",
-    "The sources span different years. For anything that changes (structure, leadership, prices, rules) use the most recent published source, say when the change happened, and never present an older arrangement as the current one.",
   ];
+  if (evidence.allowKnowledge) {
+    lines.push(
+      "This is explanatory background, not a fact-check. Use established knowledge to give a complete, readable account, and use the supplied sources to ground and cite key facts. Do not refuse a whole section merely because a fetched page does not contain every well-known detail.",
+      "Separate mythological tradition from historical/archaeological claims. Be direct and concrete; mention uncertainty only where it materially changes the answer. Never narrate 'my evidence' or turn the answer into a source audit.",
+    );
+  } else {
+    lines.push(
+      `Required claims: ${evidence.claimsToVerify.join(", ")}.`,
+      "Rules: use only what the sources establish. The subject's own website proves existence, not reputation. If sufficiency is weak or unavailable, say plainly what could not be verified and qualify the conclusion; never call it verified.",
+      "Do not introduce a figure that is not in the sources or in the question. If the answer needs a number the evidence does not contain, write the answer without it or mark it as an estimate.",
+      "The sources span different years. For anything that changes (structure, leadership, prices, rules) use the most recent published source, say when the change happened, and never present an older arrangement as the current one.",
+    );
+  }
   if (assessment.sufficiency === "contradictory" && assessment.conflicts?.length) {
     lines.push(
       `The sources disagree on ${assessment.conflicts

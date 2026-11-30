@@ -2171,6 +2171,8 @@ function proseNoteFor(plan) {
   }
   if (plan?.longForm === "story") {
     lines.push("Tell the full story act by act through the ending and what it means. Do not invent plot details that the evidence does not verify.");
+  } else if (plan?.longForm === "background") {
+    lines.push("Write this as a clear background briefing for someone new to the subject: connect the stories, explain causes and character roles, give a compact chronology, and distinguish myth from history. Do not discuss film adaptations unless asked, and do not turn source coverage into a section of the answer.");
   }
   if (plan?.longForm === "advisory") {
     lines.push("For every named option, explain what it does, its cost, constraints and fit for this reader before giving a recommendation.");

@@ -9,6 +9,26 @@ import { linkCitations } from "../src/stepped.js";
 // treated as settled knowledge, which is how a film that does not exist got a
 // detailed plot and a retraction one turn later.
 
+test("a backstory request with no movie spoilers is a background briefing, not a full-story plot", () => {
+  const plan = buildPlan({
+    intent: { intent: "answer", proposed: "none", evidence: "verification", confidence: 0.9 },
+    routed: { tool: "none", audit: {} },
+    question: "What is the backstory of Odysseus, Troy and Menelaus (no movie spoilers)?",
+  });
+  assert.equal(plan.longForm, "background");
+  assert.equal(plan.prose.depth, "detailed");
+  assert.equal(plan.prose.targetWords, 1400);
+  assert.deepEqual(plan.prose.structure, [
+    "how the stories connect",
+    "origins of the conflict",
+    "the main people and their roles",
+    "the war and its aftermath",
+    "the connection to the Odyssey",
+    "history versus myth",
+  ]);
+  assert.equal(plan.evidence.allowKnowledge, true);
+});
+
 test("a full-story request asks for a long answer", () => {
   const plan = buildPlan({
     intent: { intent: "answer", proposed: "none" },

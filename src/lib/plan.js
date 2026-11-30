@@ -472,13 +472,23 @@ const proseContract = ({ presentation, question, intent, reasoningMode = "", dee
   if (longForm && depth !== "exhaustive") depth = "detailed";
 
   let targetWords;
-  if (longForm) targetWords = depth === "exhaustive" ? DEPTH_TARGETS.exhaustive : 1800;
+  if (longForm === "background") targetWords = depth === "exhaustive" ? DEPTH_TARGETS.exhaustive : 1400;
+  else if (longForm) targetWords = depth === "exhaustive" ? DEPTH_TARGETS.exhaustive : 1800;
   else if (depthRequested || presentation.kind === "text") targetWords = DEPTH_TARGETS[depth];
   else targetWords = base.maxWords;
 
   let structure = [...base.structure];
   if (longForm === "story") structure = ["setup", "turning points", "ending", "what it means"];
-  else if (longForm === "advisory") {
+  else if (longForm === "background") {
+    structure = [
+      "how the stories connect",
+      "origins of the conflict",
+      "the main people and their roles",
+      "the war and its aftermath",
+      "the connection to the Odyssey",
+      "history versus myth",
+    ];
+  } else if (longForm === "advisory") {
     structure = ["what matters", "named options", "trade-offs", "recommendation"];
   } else if (structure.length === 0) {
     structure = [...DEPTH_COVERAGE[depth]];
@@ -592,7 +602,7 @@ export function buildPlan({
   // They also buy a deeper evidence packet before the writer starts.
   const questionText = String(question || "");
   const fullStory =
-    /\b(full (?:story|plot|synopsis)|plot synopsis|detailed (?:plot|synopsis|story)|ending explained|spoilers?|what happens in)\b/i.test(
+    /\b(full (?:story|plot|synopsis)|plot synopsis|detailed (?:plot|synopsis|story)|ending explained)\b/i.test(
       questionText,
     );
   const advisory =
@@ -601,7 +611,18 @@ export function buildPlan({
     /\b(what (?:other )?(?:features|options|tools|servers|apis|integrations) (?:are|is) (?:out there|available)|what else (?:is|is there|are there)|what are the options|recommend|suggest|what would you|how would you|help me (?:choose|decide|plan)|landscape|ecosystem|best way to|what should i (?:build|integrate|use)|structured briefing|pros and cons|compare\b.{0,80}\bin depth)\b/i.test(
       questionText,
     );
-  const longForm = fullStory ? "story" : advisory ? "advisory" : "";
+  const background =
+    !fullStory &&
+    !advisory &&
+    /\b(backstory|background|origins?|how (?:do|does|are|is) .{0,80}connect(?:ed)?|relationship between)\b/i.test(questionText);
+  const longForm = fullStory ? "story" : advisory ? "advisory" : background ? "background" : "";
+  if (longForm === "background") {
+    // Explanatory background is not a fact-check. Sources support citations,
+    // but well-established mythological/historical background may be explained
+    // from model knowledge instead of refusing entire sections.
+    evidence.allowKnowledge = true;
+    evidence.explanatory = true;
+  }
   // Tools are permissioned by the user's switches, not by a judgement about
   // the question. A web-shaped question used to remove Gmail here, which turned
   // "which invitation do you mean?" — a follow-up about mail just read — into a
