@@ -75,12 +75,23 @@ function withModelTrace(deps, state, io) {
     if (typeof fn !== "function") throw new Error(`No ${call} function`);
     const started = Date.now();
     try {
-      state.subrequests += 1;
+      const toolRound = Array.isArray(options.tools) && options.tools.length > 0;
+      // A stepped invocation gets one HTTP attempt per provider call. Tool rounds
+      // do not fall back to another provider; a final no-tools writer call reserves
+      // three for a possible native/fallback/reasoning-echo retry.
+      state.subrequests += toolRound ? 1 : 3;
       const signal = turnDeadlineSignal(state, io, options.signal);
       const messages = typeof deps.hydrateImageMessages === "function"
         ? await deps.hydrateImageMessages(io.env, options.messages, imageCache)
         : options.messages;
-      const result = await fn({ ...options, messages, signal });
+      const result = await fn({
+        ...options,
+        messages,
+        signal,
+        maxAttempts: 1,
+        retryReasoningEcho: !toolRound,
+        ...(toolRound ? { fallback: null } : {}),
+      });
       const meta = modelMeta(state, options);
       pushEvent(state.trace, {
         kind: "model",
@@ -534,7 +545,7 @@ function addSources(state, text, limit = 12) {
     ...(String(text || "").match(/https?:\/\/[^\s)"']+/g) || []).map((url) => url.replace(/[.,;]+$/, "")),
   ];
   state.sources = [...new Set(candidates)]
-    .filter((url) => !/\.(jpe?g|png|gif|svg|webp|ico)(\?|$)/i.test(url))
+    .filter((url) => !/\.(jpe?g|png|gif|svg|webp|ico|mp3|mp4|wav|ogg|webm|zip|exe|dmg)(\?|$)/i.test(url))
     .slice(0, limit);
   if (state.evidencePages.length > 12) state.evidencePages = state.evidencePages.slice(-12);
 }
@@ -1369,6 +1380,22 @@ async function routeStep(state, io, deps) {
   // gets its planned image. Text-only native searches never fetch stock photos.
   if (turn.nativeSearch) {
     const photoStep = (state.plan?.steps || []).find((entry) => entry.tool === "image_search");
+    const currentPersonPhoto =
+      ["photo", "gallery"].includes(state.plan?.presentation?.kind) &&
+      /\b(current|now|incumbent|who is|who's|present)\b/i.test(question.content) &&
+      /\b(prime minister|president|minister|ceo|chairman|king|queen|leader)\b/i.test(question.content);
+    const currentPersonEvidence = (state.plan?.steps || []).find(
+      (step) => step.why === "evidence" && ["research", "web_search"].includes(step.tool),
+    );
+    if (currentPersonPhoto && currentPersonEvidence && (state.evidencePages || []).length === 0) {
+      // Resolve the officeholder from evidence before choosing a face; a role
+      // alone ("current Prime Minister") also matches predecessors in image search.
+      await runRoutedTool(state, io, deps, {
+        ...currentPersonEvidence,
+        args: { ...(currentPersonEvidence.args || {}), query: question.content, pages: 2, deep: false },
+        visual: "",
+      });
+    }
     if (photoStep) await ensurePhotoEvidence(state, io, deps, photoStep.args || {});
     // DeepSeek's native payload cannot call our map/image schemas. Execute those
     // explicit actions through the regular tool path before the native writer.
@@ -1377,6 +1404,7 @@ async function routeStep(state, io, deps) {
       let actionTool = actionTools[0];
       let args = state.plan.presentation.kind === "map" ? { place: question.content } : { prompt: question.content };
       if (state.plan.presentation.kind === "image") {
+        if (state.plan.presentation.imageAction === "unsupported") actionTool = "";
         const editAsk = state.plan.presentation.imageAction === "edit";
         const attached = turn.question?.images?.[0] || "";
         const contextImage = [...(turn.context || [])].reverse().map((message) => String(message.content || "")).find((text) => /!\[[^\]]*\]\((?:https?:\/\/|\/media\/)/i.test(text));
@@ -1386,7 +1414,7 @@ async function routeStep(state, io, deps) {
           args = { image: source, prompt: question.content };
         } else if (editAsk && !source) {
           actionTool = "";
-        } else {
+        } else if (state.plan.presentation.imageAction !== "unsupported") {
           actionTool = actionTools.find((tool) => tool === "generate_image") || "";
         }
       }
@@ -2095,6 +2123,9 @@ function presentationNoteFor(plan, state = null) {
       : "Presentation: no map has been supplied. If a map tool is available, call it once for the requested place; otherwise say briefly that the map is unavailable. Never invent coordinates or a map link.";
   }
   if (kind === "image") {
+    if (plan?.imageAction === "unsupported") {
+      return "Presentation: animation is not supported. Say so briefly; do not generate a different static image or claim an animation was made.";
+    }
     const available = Boolean(state?.turn?.generatedImageUrl || state?.toolsUsed?.some((tool) => tool.ok !== false && ["generate_image", "edit_image"].includes(tool.name)));
     return available
       ? "Presentation: the requested generated/edited image is already supplied. Link or show it; do not replace it with stock photography."
@@ -2713,7 +2744,7 @@ async function writeStep(state, io, deps) {
         ? deps.toolSignature({ function: { name: "research", arguments: JSON.stringify({ query: asked }) } })
         : `research:${asked}`;
       if (
-        state.subrequests + cost > state.limits.subrequests - (io.stepped === true ? 1 : 2) ||
+        state.subrequests + cost > state.limits.subrequests - (io.stepped === true ? 3 : 4) ||
         state.executed >= state.limits.calls ||
         state.seen.includes(signature)
       ) return "";
@@ -2861,7 +2892,8 @@ async function writeStep(state, io, deps) {
         io.send({ type: "reset" });
         io.send({ type: "delta", text: revised });
       } else {
-        state.evidenceUnchecked = true;
+        state.evidenceUnchecked = state.sources.length === 0;
+        state.evidenceRewriteFailed = state.sources.length > 0;
       }
     }
 
@@ -3363,7 +3395,9 @@ async function writeStep(state, io, deps) {
       ? "_(No web search was run for this answer.)_\n\n"
       : state.evidenceUnchecked
         ? "_(No source could be checked for this answer.)_\n\n"
-        : "";
+        : state.evidenceRewriteFailed
+          ? "_(Sources were found, but the answer could not be rewritten from them.)_\n\n"
+          : "";
     const closingNotes = `${phantomNote}${deps.toolsNote(state.toolsUsed)}${deps.dataNote(state.toolsUsed)}\n\n_Answered in ${seconds} s${stageNote ? ` · ${stageNote}` : ""} · via ${providerLabel}${modelName ? ` · ${modelName}` : ""} · ${levelNote}_`;
     const alreadyFooted = /_Answered in [^_]*_\s*$/.test(String(answer.text || "").trimEnd());
     const isContinuation = String(turn.body?.message || "").trimEnd().endsWith("_(stopped)_");

@@ -89,12 +89,12 @@ function abortableDelay(ms, signal) {
  * One short retry turns that into a slightly slower answer instead of an error
  * banner the user has to dismiss and resend.
  */
-async function postProvider(url, options) {
+async function postProvider(url, options, maxAttempts = 3) {
   // Two short retries turn a burst of 503s into a slightly slower answer. Only
   // after both fail is the paid fallback worth spending on.
   for (let attempt = 0; ; attempt += 1) {
     const response = await fetch(url, options);
-    if (response.ok || attempt >= 2 || !TRANSIENT_STATUS.has(response.status)) return response;
+    if (response.ok || attempt >= maxAttempts - 1 || !TRANSIENT_STATUS.has(response.status)) return response;
     await abortableDelay(attempt === 0 ? 400 : 1200, options.signal);
   }
 }
@@ -143,7 +143,7 @@ export async function callProvider(options) {
   try {
     return await callProviderOnce(call);
   } catch (error) {
-    if (wantsReasoningEcho(error) && call.reasoningEffort !== "none") {
+    if (wantsReasoningEcho(error) && call.reasoningEffort !== "none" && call.retryReasoningEcho !== false) {
       console.log("deepseek wants the thinking trace echoed; retrying this round without thinking");
       return callProviderOnce({ ...call, reasoningEffort: "none" });
     }
@@ -162,7 +162,7 @@ export async function callProvider(options) {
   }
 }
 
-async function callProviderOnce({ provider, model, messages, systemPrompt, key, conversationId, reasoningEffort, tools, toolChoice, signal }) {
+async function callProviderOnce({ provider, model, messages, systemPrompt, key, conversationId, reasoningEffort, tools, toolChoice, signal, maxAttempts = 3 }) {
   const isGo = provider === "opencode-go";
   const base = provider === "groq" ? GROQ_BASE : provider === "deepseek" ? DEEPSEEK_BASE : GO_BASE;
   const chosenModel = model || (isGo ? GO_DEFAULT_MODEL : DEEPSEEK_DEFAULT_MODEL);
@@ -194,8 +194,8 @@ async function callProviderOnce({ provider, model, messages, systemPrompt, key, 
     headers,
     body: JSON.stringify(payload),
     signal: signal || AbortSignal.timeout(60000),
-  });
-  if (provider === "groq" && response.status === 429) {
+  }, maxAttempts);
+  if (provider === "groq" && response.status === 429 && maxAttempts > 1) {
     const hint = await response.clone().text().catch(() => "");
     const after = Number(response.headers.get("retry-after"));
     const parsed = Number((/try again in ([\d.]+)s/i.exec(hint) || [])[1]);
@@ -207,7 +207,7 @@ async function callProviderOnce({ provider, model, messages, systemPrompt, key, 
       headers,
       body: JSON.stringify(payload),
       signal: signal || AbortSignal.timeout(60000),
-    });
+    }, maxAttempts);
   }
   const text = await response.text();
   let data = null;
@@ -325,7 +325,7 @@ export async function streamProvider(options) {
     if (firstTokenTimer) clearTimeout(firstTokenTimer);
     // The gateway occasionally rejects a large body with a JSON escape error.
     // Strip lone surrogates and try the same call once more before failing.
-    if (!started && /hex escape|invalid_request_error[^]*escape/i.test(String(error?.message || ""))) {
+    if (!started && call.maxAttempts !== 1 && /hex escape|invalid_request_error[^]*escape/i.test(String(error?.message || ""))) {
       try {
         return await streamProviderOnce({
           ...call,
@@ -356,7 +356,7 @@ export async function streamProvider(options) {
         // Fall through to the normal handler.
       }
     }
-    if (!started && wantsReasoningEcho(error) && call.reasoningEffort !== "none") {
+    if (!started && wantsReasoningEcho(error) && call.reasoningEffort !== "none" && call.retryReasoningEcho !== false) {
       console.log("deepseek wants the thinking trace echoed; retrying this write without thinking");
       const retry = await streamProviderOnce({
         ...call,
@@ -606,6 +606,7 @@ async function streamProviderOnce({
   onReasoning,
   onToolCall,
   signal,
+  maxAttempts = 3,
 }) {
   const isGo = provider === "opencode-go";
   const base = provider === "groq" ? GROQ_BASE : provider === "deepseek" ? DEEPSEEK_BASE : GO_BASE;
@@ -652,11 +653,11 @@ async function streamProviderOnce({
   // A 503 or 429 here used to surface as an error; one retry turns a brief
   // overload into a slower answer instead.
   let response = await sendOnce();
-  for (let attempt = 0; attempt < 2 && !response.ok && TRANSIENT_STATUS.has(response.status); attempt += 1) {
+  for (let attempt = 0; attempt < maxAttempts - 1 && !response.ok && TRANSIENT_STATUS.has(response.status); attempt += 1) {
     await abortableDelay(attempt === 0 ? 400 : 1200, signal);
     response = await sendOnce();
   }
-  if (provider === "groq" && response.status === 429) {
+  if (provider === "groq" && response.status === 429 && maxAttempts > 1) {
     const hint = await response.clone().text().catch(() => "");
     const after = Number(response.headers.get("retry-after"));
     const parsed = Number((/try again in ([\d.]+)s/i.exec(hint) || [])[1]);

@@ -70,8 +70,7 @@ test("a questionnaire is text, no brief and no search", async () => {
 test("three question marks are a question, not a form", () => {
   // A research prompt with three questions was answered as a form and skipped
   // the search entirely. It is still a current-events question that must be
-  // checked — the writer is required to check, and the engine no longer runs
-  // the search for it.
+  // checked — the engine gathers the evidence before the writer starts.
   const intent = { intent: "answer", proposed: "none", visual: "none", evidence: "current", confidence: 0.9 };
   const plan = buildPlan({
     intent,
@@ -80,7 +79,8 @@ test("three question marks are a question, not a form", () => {
   });
   assert.equal(plan.intent, "answer");
   assert.equal(plan.evidence.required, true);
-  assert.equal(plan.steps.length, 0);
+  assert.equal(plan.steps.length, 1);
+  assert.equal(plan.steps[0].why, "evidence");
 });
 
 test("a deep verdict buys more pages", async () => {

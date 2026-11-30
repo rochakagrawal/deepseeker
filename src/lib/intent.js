@@ -93,14 +93,15 @@ export function presentationRequests(question = "", context = []) {
     !HOW_TO.test(text) &&
     (/\b(generate|draw|create|make|design|imagine|render|produce|sketch|paint)\s+(?:me\s+)?(?:an?\s+|the\s+)?(?:new\s+)?(?:image|picture|photo|photograph|illustration|logo|artwork|graphic)\b/i.test(
       text,
-    ) || /\banimate\s+(?:me\s+)?(?:an?\s+|the\s+|this\s+|that\s+)?(?:image|picture|photo|graphic)\b/i.test(text));
+    ));
+  const animateImage = !HOW_TO.test(text) && /\banimate\s+(?:me\s+)?(?:an?\s+|the\s+|this\s+|that\s+)?(?:image|picture|photo|graphic)\b/i.test(text);
   const editImage =
     !createImage &&
     !HOW_TO.test(text) &&
     (/\b(edit|change|modify|update|restyle)\b[^.!?]{0,40}\b(photo|picture|image|graphic)\b/i.test(text) ||
       /\b(remove|replace|add)\b[^.!?]{0,50}\b(?:from|in|on|to)\s+(?:this|that|the)\s+(?:photo|picture|image)\b/i.test(text));
-  const generatedImage = createImage || editImage;
-  const imageAction = createImage ? "generate" : editImage ? "edit" : "";
+  const generatedImage = createImage || editImage || animateImage;
+  const imageAction = animateImage ? "unsupported" : createImage ? "generate" : editImage ? "edit" : "";
   const document =
     !HOW_TO.test(text) &&
     (/\b(create|make|build|generate|draft|write|prepare|produce)\s+(?:me\s+)?(?:an?\s+|the\s+)?(?:new\s+)?(?:one[- ]page\s+)?(?:pdf|docx|pptx|slides?|one[- ]pager|document|report|spreadsheet|xlsx?|excel|csv)\b/i.test(

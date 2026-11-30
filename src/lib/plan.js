@@ -179,7 +179,20 @@ const presentationFor = ({ routed, intent, question, context = [] }) => {
   if (requests.diagram) return { ...CARD_FOR.diagram, source: "writer" };
   if (requests.chart) return { ...CARD_FOR.chart, source: "writer" };
   if (requests.map) return { ...CARD_FOR.map, source: "writer" };
-  if (requests.generatedImage) return { ...CARD_FOR.image, imageAction: requests.imageAction, source: "writer" };
+  if (requests.generatedImage) {
+    if (requests.imageAction === "unsupported") {
+      const denied = ["generate_image", "edit_image", "image_search", "show_map"];
+      return {
+        ...CARD_FOR.image,
+        imageAction: "unsupported",
+        allowedTools: [],
+        forbiddenTools: denied,
+        tools: { allow: [], deny: denied },
+        source: "writer",
+      };
+    }
+    return { ...CARD_FOR.image, imageAction: requests.imageAction, source: "writer" };
+  }
   if (requests.photo && photoQuery({ question, intent, context })) {
     return photoPresentation(requests.gallery);
   }
@@ -289,7 +302,7 @@ export function photoQuery({ question = "", intent = null, context = [] } = {}) 
 }
 
 /** The steps the engine runs before the writer is asked to answer. */
-const stepsFor = ({ routed, presentation, question, evidence, intent, context = [], region = "" }) => {
+const stepsFor = ({ routed, presentation, question, evidence, intent, context = [], region = "", reasoningMode = "", deepResearch = false, longForm = "" }) => {
   const steps = [];
   const deniedTools = new Set(presentation.tools?.deny || []);
   if (routed?.tool && routed.tool !== "none" && !deniedTools.has(routed.tool)) {
@@ -312,8 +325,29 @@ const stepsFor = ({ routed, presentation, question, evidence, intent, context = 
   // Evidence is a step, not advice in a prompt. The evidence policy decides
   // whether the answer needs checking; this runs it before the writer.
   if (evidence.required) {
-    for (const step of steps) {
-      if (step.tool === "research" && step.why === "routed") step.why = "evidence";
+    let evidenceStep = steps.find((step) => step.tool === "research" || step.tool === "web_search");
+    if (!evidenceStep) {
+      // A checkable answer must gather before writing. Answer-first followed by
+      // a rewrite is slower, can hit a provider's minute limit, and used to fail
+      // silently on the Groq writer path.
+      const thorough =
+        deepResearch === true ||
+        reasoningMode === "high" ||
+        reasoningMode === "max" ||
+        intent?.effort === "deep" ||
+        Boolean(longForm);
+      const pages = thorough ? 5 : intent?.effort === "quick" ? 2 : 3;
+      const args = {
+        query: String(question || "").slice(0, 300),
+        pages,
+        deep: thorough,
+        ...(Array.isArray(intent?.queries) && intent.queries.length > 0 ? { queries: intent.queries } : {}),
+        ...(region ? { region } : {}),
+      };
+      evidenceStep = { tool: "research", args, why: "evidence", required: true };
+      steps.push(evidenceStep);
+    } else if (evidenceStep.tool === "research" && evidenceStep.why === "routed") {
+      evidenceStep.why = "evidence";
     }
   }
   // The router may ask for research; the evidence layer may not. It used to
@@ -535,6 +569,9 @@ export function buildPlan({
     "show_map",
     "wolfram",
     "market",
+    "github_search",
+    "cloudflare",
+    "sg_data",
   ];
   // Calendar and mail arrive as delegates on a "none" verdict, so check the
   // allow-list as well as the routed tool.
@@ -551,6 +588,20 @@ export function buildPlan({
     evidence.freshness = "none";
     evidence.crossVerification = false;
   }
+  // "The full story" and open option questions are shape requests, not topics.
+  // They also buy a deeper evidence packet before the writer starts.
+  const questionText = String(question || "");
+  const fullStory =
+    /\b(full (?:story|plot|synopsis)|plot synopsis|detailed (?:plot|synopsis|story)|ending explained|spoilers?|what happens in)\b/i.test(
+      questionText,
+    );
+  const advisory =
+    !fullStory &&
+    questionText.length > 80 &&
+    /\b(what (?:other )?(?:features|options|tools|servers|apis|integrations) (?:are|is) (?:out there|available)|what else (?:is|is there|are there)|what are the options|recommend|suggest|what would you|how would you|help me (?:choose|decide|plan)|landscape|ecosystem|best way to|what should i (?:build|integrate|use)|structured briefing|pros and cons|compare\b.{0,80}\bin depth)\b/i.test(
+      questionText,
+    );
+  const longForm = fullStory ? "story" : advisory ? "advisory" : "";
   // Tools are permissioned by the user's switches, not by a judgement about
   // the question. A web-shaped question used to remove Gmail here, which turned
   // "which invitation do you mean?" — a follow-up about mail just read — into a
@@ -565,30 +616,22 @@ export function buildPlan({
     ...(presentation.allowedTools || presentation.tools?.allow || []),
   ]);
   for (const tool of deniedTools) allowedTools.delete(tool);
-  const steps = stepsFor({ routed, presentation, question, evidence, intent, context, region }).filter(
-    (step) => !deniedTools.has(step.tool),
-  );
+  const steps = stepsFor({
+    routed,
+    presentation,
+    question,
+    evidence,
+    intent,
+    context,
+    region,
+    reasoningMode,
+    deepResearch,
+    longForm,
+  }).filter((step) => !deniedTools.has(step.tool));
   // A multi-part decision gets a sectioned brief instead of a compact answer.
   // A questionnaire is never a brief: its sections are the user's questions,
   // not an argument to build.
   const brief = looksLikeQuestionnaire(question) ? null : briefFor(String(question || ""));
-  // "The full story" is a shape request, not a topic. Compressing a synopsis
-  // into the default short answer is what made a plot summary shallow.
-  const questionText = String(question || "");
-  const fullStory =
-    /\b(full (?:story|plot|synopsis)|plot synopsis|detailed (?:plot|synopsis|story)|ending explained|spoilers?|what happens in)\b/i.test(
-      questionText,
-    );
-  // An open question about options ("what other features are out there",
-  // "what would you recommend") is a briefing, not a paragraph. The default
-  // shape compressed it into a three row table.
-  const advisory =
-    !fullStory &&
-    questionText.length > 80 &&
-    /\b(what (?:other )?(?:features|options|tools|servers|apis|integrations) (?:are|is) (?:out there|available)|what else (?:is|is there|are there)|what are the options|recommend|suggest|what would you|how would you|help me (?:choose|decide|plan)|landscape|ecosystem|best way to|what should i (?:build|integrate|use)|structured briefing|pros and cons|compare\b.{0,80}\bin depth)\b/i.test(
-      questionText,
-    );
-  const longForm = fullStory ? "story" : advisory ? "advisory" : "";
   const prose = proseContract({
     presentation,
     question: questionText,

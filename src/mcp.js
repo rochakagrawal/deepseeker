@@ -4223,12 +4223,13 @@ export function rankImageResults(items, { focus = "", current = false } = {}) {
     const image = String(item?.properties?.url || item?.thumbnail?.src || "").trim();
     const width = Number(item?.properties?.width || item?.thumbnail?.width || 0);
     const height = Number(item?.properties?.height || item?.thumbnail?.height || 0);
-    const lower = title.toLowerCase();
+    const lower = `${title} ${page}`.toLowerCase();
+    const former = /\b(former|previous|predecessor|ex[- ]|old)\b/i.test(title);
     let score = item?.properties?.url ? 1 : 0;
     for (const term of focusTerms) if (lower.includes(term)) score += 8;
     if (/\b(headshot|portrait|official photo|profile photo|head and shoulders)\b/i.test(title)) score += 6;
     if (/\b(government|parliament|official|\.gov\.)\b/i.test(`${title} ${page}`)) score += 3;
-    if (current && /\b(former|previous|predecessor|ex[- ]|old)\b/i.test(title)) score -= 10;
+    if (current && former) score -= 10;
     const shownYear = Number((title.match(/\b(19|20)\d{2}\b/) || [])[0]);
     if (current && shownYear && shownYear < year - 1) score -= 5;
     if (width > 0 && height > 0) {
@@ -4238,7 +4239,8 @@ export function rankImageResults(items, { focus = "", current = false } = {}) {
       else if (ratio > 1.35) score -= 3;
     }
     return { item, index, score, title, page, image, width, height };
-  }).filter((entry) => /^https?:/i.test(entry.image)).sort((a, b) => b.score - a.score || a.index - b.index);
+  }).filter((entry) => /^https?:/i.test(entry.image) && !(current && /\b(former|previous|predecessor|ex[- ]|old)\b/i.test(entry.title)))
+    .sort((a, b) => b.score - a.score || a.index - b.index);
 }
 
 /**

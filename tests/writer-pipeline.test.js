@@ -375,6 +375,12 @@ test("current-person photos rank the matching official portrait above a predeces
     { title: "Singapore Prime Minister Lawrence Wong speaking", url: "https://news.test/wong", properties: { url: "https://images.test/wong.jpg", width: 1600, height: 900 } },
   ], { focus: "Lawrence Wong", current: true });
   assert.equal(ranked[0].title, "Lawrence Wong official portrait headshot");
+  const roleOnly = rankImageResults([
+    { title: "Former Prime Minister official portrait", url: "https://gov.test/former", properties: { url: "https://images.test/former.jpg", width: 800, height: 1000 } },
+    { title: "Singapore Prime Minister at a press conference", url: "https://gov.test/current", properties: { url: "https://images.test/current.jpg", width: 1600, height: 900 } },
+  ], { focus: "current Prime Minister of Singapore", current: true });
+  assert.equal(roleOnly.length, 1);
+  assert.match(roleOnly[0].title, /press conference/);
 });
 
 test("a text plan strips unsolicited visual cards but keeps ordinary code", () => {

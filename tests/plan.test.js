@@ -130,20 +130,31 @@ test("a layered architecture plans the architecture card", () => {
   assert.equal(verifyAnswer(plan, "```mermaid\nflowchart TD\n```").ok, true);
 });
 
-test("a reputation question requires a check without pre-running one", () => {
-  // The requirement is the writer's instruction and the verifier's contract.
-  // The engine no longer searches before the writer, because a classifier's
-  // "this is checkable" is not the same as knowing where to look.
+test("a reputation question gathers evidence before the writer", () => {
+  // Checkable answers must not write first and hope a later rewrite succeeds.
   const plan = planFor("Is gspeakers.com a reputable speaker bureau?");
   assert.equal(plan.evidence.mode, "reputation");
   assert.equal(plan.evidence.required, true);
   assert.equal(plan.evidence.citationRequired, true);
-  assert.equal(plan.steps.some((entry) => entry.why === "evidence"), false);
+  assert.equal(plan.steps.some((entry) => entry.why === "evidence" && entry.tool === "research"), true);
 
   // An explanation still needs no external check.
   const https = planFor("explain how https works", settled("explain how https works"));
   assert.equal(https.steps.some((entry) => entry.why === "evidence"), false);
   assert.equal(https.evidence.required, false);
+});
+
+test("a checkable answer-directly question gets a real pre-writer evidence step", () => {
+  const plan = buildPlan({
+    intent: { intent: "answer", proposed: "none", evidence: "verification", confidence: 0.9 },
+    routed: { tool: "none", audit: {} },
+    question: "What is the backstory of the Odyssey, Troy and Menelaus without movie spoilers?",
+  });
+  const evidence = plan.steps.find((step) => step.why === "evidence");
+  assert.ok(evidence);
+  assert.equal(evidence.tool, "research");
+  assert.equal(evidence.required, true);
+  assert.ok(evidence.args.pages >= 3);
 });
 
 test("a PDF request is a document, and routed research counts as verification", () => {
@@ -201,6 +212,14 @@ test("show me what a real place looks like is a photograph, not a generation", a
   assert.equal(drawn.presentation.kind, "image");
 });
 
+
+test("animating an existing image is not silently replaced by static generation", () => {
+  const plan = planFor("Animate this image.");
+  assert.equal(plan.presentation.kind, "image");
+  assert.equal(plan.presentation.imageAction, "unsupported");
+  assert.ok(plan.tools.deny.includes("generate_image"));
+  assert.ok(plan.tools.deny.includes("edit_image"));
+});
 
 test("a local procedure needs the authority's page, not memory", async () => {
   // "How do I set up GST filing" was answered with 426 words and zero sources.
@@ -588,6 +607,6 @@ test("the plan may not add a web check the route decided against", () => {
   const checked = buildPlan({ intent: trusting, routed, question: claim });
   assert.equal(checked.evidence.mode, "verification");
   assert.equal(checked.evidence.required, true);
-  // Checkable is a requirement, not a search the engine runs for the writer.
-  assert.equal(checked.steps.some((step) => step.tool === "research"), false);
+  // A world-facing trust claim gathers its evidence before writing.
+  assert.equal(checked.steps.some((step) => step.tool === "research" && step.why === "evidence"), true);
 });
