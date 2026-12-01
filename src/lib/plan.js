@@ -37,7 +37,7 @@ const STRUCTURED_CARDS = Object.freeze([
   "pdf",
 ]);
 const IMAGE_TOOLS = Object.freeze(["image_search", "generate_image", "edit_image"]);
-const VISUAL_TOOLS = Object.freeze([...IMAGE_TOOLS, "show_map"]);
+
 const TRUST_ASK =
   /\b(reputation|reputable|legit(?:imate)?|trustworthy|scam|fraud|phishing|genuine|authentic|fact[- ]?check|hoax|misinformation|debunk|verify|verification|is\s+.{1,50}\s+(?:true|real|fake))\b/i;
 
@@ -47,7 +47,7 @@ const cardPolicy = ({
   required = false,
   allowedCards = cards,
   allowTools = [],
-  denyTools = VISUAL_TOOLS,
+  denyTools = ["generate_image", "edit_image", "show_map"],
   source = "writer",
 }) => ({
   kind,
@@ -114,8 +114,14 @@ const CARD_FOR = {
   infographic: cardPolicy({ kind: "infographic", cards: ["infographic"], required: true }),
   text: cardPolicy({
     kind: "text",
+    // Text is the default prose shape, not a ban on visuals. The model may use
+    // one or several relevant photographs; the engine never forces a card.
+    allowedCards: ["place", "gallery"],
+    allowTools: ["image_search"],
     denyTools: [
-      ...VISUAL_TOOLS,
+      "generate_image",
+      "edit_image",
+      "show_map",
       "create_document",
       "create_file",
       "flight",
@@ -127,14 +133,15 @@ const CARD_FOR = {
 
 const photoPresentation = (gallery = false) => ({
   ...cardPolicy({
-    kind: gallery ? "gallery" : "photo",
-    cards: gallery ? ["place", "gallery"] : ["place"],
-    required: true,
+    kind: "visual",
+    cards: [],
+    required: false,
+    allowedCards: ["place", "gallery"],
     allowTools: ["image_search"],
     denyTools: ["generate_image", "edit_image", "show_map"],
     source: "engine",
   }),
-  layout: gallery ? "gallery" : "hero",
+  layout: "model-choice",
   gallery,
 });
 
@@ -317,8 +324,8 @@ const stepsFor = ({ routed, presentation, question, evidence, intent, context = 
     ) {
       args.queries = intent.queries;
     }
-    if (routed.tool === "image_search" && ["photo", "gallery"].includes(presentation.kind)) {
-      args.count = presentation.kind === "gallery" ? 6 : 1;
+    if (routed.tool === "image_search" && presentation.kind === "visual") {
+      args.count = presentation.gallery ? 6 : 4;
     }
     steps.push({ tool: routed.tool, args, why: "routed", required: true });
   }
@@ -357,14 +364,14 @@ const stepsFor = ({ routed, presentation, question, evidence, intent, context = 
   // The requirement now travels in `plan.evidence` for the writer and the
   // verifier, and a correction runs if the answer arrives with no source.
   if (
-    ["photo", "gallery"].includes(presentation.kind) &&
+    presentation.kind === "visual" &&
     !steps.some((step) => step.tool === "image_search")
   ) {
     steps.push({
       tool: "image_search",
       args: {
         query: photoQuery({ question, intent, context }),
-        count: presentation.kind === "gallery" ? 6 : 1,
+        count: presentation.gallery ? 6 : 4,
       },
       why: "presentation",
       required: true,
@@ -376,7 +383,7 @@ const stepsFor = ({ routed, presentation, question, evidence, intent, context = 
 const subjectKind = ({ intent, presentation }) => {
   if (intent?.subject) return intent.subject;
   if (intent?.intent === "form") return "form";
-  if (presentation.kind === "photo" || presentation.kind === "gallery") return "physical";
+  if (presentation.kind === "visual") return "physical";
   if (presentation.kind === "chart") return "data";
   if (presentation.kind === "diagram" || presentation.kind === "infographic") return "process";
   if (presentation.kind === "flight" || presentation.kind === "route") return "data";
@@ -389,12 +396,8 @@ const proseFor = (presentation) => {
       return { maxWords: 60, structure: ["what changed", "what to do next"] };
     case "route":
       return { maxWords: 45, structure: ["one practical sentence"] };
-    case "photo":
-    case "gallery":
-      return {
-        maxWords: 220,
-        structure: ["one-sentence definition", "key facts", "why it matters", "what to do there"],
-      };
+    case "visual":
+      return { maxWords: 0, structure: [] };
     case "chart":
       return { maxWords: 120, structure: ["what the numbers say", "the change"] };
     case "diagram":
@@ -562,7 +565,7 @@ export function buildPlan({
   // forced to stable evidence while still asking whether a sender is genuine.
   const trustQuestion =
     evidence.mode === "reputation" || evidence.mode === "verification" || TRUST_ASK.test(String(question || ""));
-  if (trustQuestion && (presentation.kind === "photo" || presentation.kind === "gallery")) {
+  if (trustQuestion && presentation.kind === "visual") {
     presentation = { ...CARD_FOR.text, source: "writer" };
   }
   // A private or provider-backed tool is its own evidence: the calendar, the
@@ -690,7 +693,7 @@ export function planWithAvailableTools(plan, offeredNames) {
   const steps = (plan.steps || []).filter((step) => offered.has(step.tool));
   const allow = (plan.tools?.allow || []).filter((tool) => offered.has(tool));
   let presentation = plan.presentation;
-  const assetKinds = new Set(["photo", "gallery", "image", "document", "map", "flight", "route"]);
+  const assetKinds = new Set(["visual", "image", "document", "map", "flight", "route"]);
   const requiredTools = presentation?.allowedTools || presentation?.tools?.allow || [];
   const missingAssetTool =
     presentation?.kind === "image"

@@ -44,19 +44,26 @@ test("every decision yields a complete plan", () => {
   }
 });
 
-test("a named landmark defaults to text and forbids visual enrichment", () => {
+test("a named landmark defaults to text with optional model-chosen images", () => {
   const plan = planFor("what is eiffel tower");
   assert.equal(plan.presentation.kind, "text");
   assert.equal(plan.presentation.source, "writer");
   assert.equal(plan.presentation.required, false);
-  assert.deepEqual(plan.presentation.allowedCards, []);
-  assert.ok(plan.presentation.forbiddenCards.includes("place"));
-  assert.ok(plan.presentation.forbiddenCards.includes("gallery"));
+  assert.deepEqual(plan.presentation.cards, []);
+  assert.deepEqual(plan.presentation.allowedCards, ["place", "gallery"]);
+  assert.deepEqual(plan.presentation.allowedTools, ["image_search"]);
+  assert.ok(plan.tools.allow.includes("image_search"));
+  assert.equal(plan.presentation.forbiddenCards.includes("place"), false);
+  assert.equal(plan.presentation.forbiddenCards.includes("gallery"), false);
   assert.ok(plan.presentation.forbiddenCards.includes("map"));
-  assert.ok(plan.presentation.forbiddenTools.includes("image_search"));
+  assert.equal(plan.presentation.forbiddenTools.includes("image_search"), false);
+  // Naming a landmark does not schedule a search or require a card. The writer
+  // may still search and decide that no image, one image or several help.
   assert.equal(plan.steps.some((step) => step.tool === "image_search"), false);
   assert.equal(verifyAnswer(plan, "The Eiffel Tower is in Paris.").ok, true);
-  assert.equal(verifyAnswer(plan, "```place\n{}\n```").ok, false);
+  assert.equal(verifyAnswer(plan, "```place\n{}\n```").ok, true);
+  assert.equal(verifyAnswer(plan, "```gallery\n{}\n```").ok, true);
+  assert.equal(verifyAnswer(plan, "```map\n{}\n```").ok, false);
 });
 
 test("a flight, a chart, a diagram and an infographic each name their card", () => {
@@ -87,22 +94,18 @@ test("an explanation is text, and a form has no steps", () => {
   assert.equal(questionnaire.presentation.kind, "text");
 });
 
-test("verification is deterministic and names missing or forbidden cards", () => {
+test("verification permits the model's chosen image count", () => {
   const photo = planFor("Show me a photo of the Eiffel Tower.");
-  const incomplete = verifyAnswer(photo, "A tower in Paris.");
-  assert.equal(incomplete.ok, false);
-  assert.deepEqual(incomplete.missing, ["place"]);
-
-  const complete = verifyAnswer(photo, "```place\n{}\n```");
-  assert.equal(complete.ok, true);
-  const withGallery = verifyAnswer(photo, "```place\n{}\n```\n\n```gallery\n{}\n```");
-  assert.equal(withGallery.ok, false);
-  assert.deepEqual(withGallery.forbidden, ["gallery"]);
+  assert.equal(photo.presentation.kind, "visual");
+  assert.deepEqual(photo.presentation.allowedCards, ["place", "gallery"]);
+  assert.equal(verifyAnswer(photo, "A tower in Paris.").ok, true);
+  assert.equal(verifyAnswer(photo, "```place\n{}\n```").ok, true);
+  assert.equal(verifyAnswer(photo, "```place\n{}\n```\n\n```gallery\n{}\n```").ok, true);
 
   const gallery = planFor("Show me a gallery of the Eiffel Tower.");
-  assert.equal(gallery.presentation.kind, "gallery");
+  assert.equal(gallery.presentation.kind, "visual");
   assert.deepEqual(gallery.presentation.allowedCards, ["place", "gallery"]);
-  assert.deepEqual(verifyAnswer(gallery, "```place\n{}\n```").missing, ["gallery"]);
+  assert.equal(verifyAnswer(gallery, "```place\n{}\n```").ok, true);
   assert.equal(verifyAnswer(gallery, "```place\n{}\n```\n\n```gallery\n{}\n```").ok, true);
 
   // A diagram may be either a native flow card or a Mermaid block.
@@ -114,7 +117,7 @@ test("verification is deterministic and names missing or forbidden cards", () =>
 
 test("the engine reads the plan, not the scattered routing fields", () => {
   const stepped = readFileSync(new URL("../src/stepped.js", import.meta.url), "utf8");
-  assert.match(stepped, /state\.plan\?\.presentation\?\.kind === "photo"/);
+  assert.match(stepped, /state\.plan\?\.presentation\?\.kind === "visual"/);
   assert.match(stepped, /state\.plan\?\.tools\?\.allow/);
   assert.match(stepped, /state\.plan\?\.tools\?\.deny/);
   assert.match(stepped, /deps\.verifyAnswer\(state\.plan/);
@@ -195,11 +198,11 @@ test("show me what a real place looks like is a photograph, not a generation", a
     routed,
     question: "Show me what Marina Bay Sands looks like at night.",
   });
-  assert.equal(shown.presentation.kind, "photo");
-  assert.deepEqual(shown.presentation.allowedCards, ["place"]);
+  assert.equal(shown.presentation.kind, "visual");
+  assert.deepEqual(shown.presentation.allowedCards, ["place", "gallery"]);
   const search = shown.steps.find((step) => step.tool === "image_search");
   assert.ok(search);
-  assert.equal(search.args.count, 1);
+  assert.equal(search.args.count, 4);
   assert.equal(shown.tools.allow.includes("generate_image"), false);
   assert.equal(shown.tools.allow.includes("edit_image"), false);
   assert.ok(shown.tools.deny.includes("generate_image"));
@@ -330,8 +333,8 @@ test("an attached picture is the subject, not a reason to fetch photographs", ()
     question: "Show me a picture of this fruit.",
     images: 1,
   });
-  assert.equal(asked.presentation.kind, "photo");
-  assert.deepEqual(asked.presentation.allowedCards, ["place"]);
+  assert.equal(asked.presentation.kind, "visual");
+  assert.deepEqual(asked.presentation.allowedCards, ["place", "gallery"]);
 });
 
 test("named people, places, companies, vehicles, animals and products stay text", () => {
@@ -358,7 +361,8 @@ test("named people, places, companies, vehicles, animals and products stay text"
     });
     assert.equal(plan.presentation.kind, "text", question);
     assert.equal(plan.steps.some((step) => step.tool === "image_search"), false, question);
-    assert.ok(plan.presentation.forbiddenTools.includes("image_search"), question);
+    assert.deepEqual(plan.presentation.allowedCards, ["place", "gallery"], question);
+    assert.equal(plan.tools.deny.includes("image_search"), false, question);
   }
 });
 
@@ -380,12 +384,14 @@ test("bare show-me-how is text, while precise photo follow-ups use the prior sub
   const context = [{ role: "user", content: "Tell me about the red panda." }];
   const intent = { intent: "follow_up", proposed: "none", topic: "place", requiresExternalData: false };
   const single = planFor("Photo?", intent, { context });
-  assert.equal(single.presentation.kind, "photo");
+  assert.equal(single.presentation.kind, "visual");
   assert.equal(single.steps.find((step) => step.tool === "image_search").args.query, "red panda");
+  assert.equal(single.steps.find((step) => step.tool === "image_search").args.count, 4);
 
   const gallery = planFor("Photos?", intent, { context });
-  assert.equal(gallery.presentation.kind, "gallery");
+  assert.equal(gallery.presentation.kind, "visual");
   assert.equal(gallery.steps.find((step) => step.tool === "image_search").args.query, "red panda");
+  assert.equal(gallery.steps.find((step) => step.tool === "image_search").args.count, 6);
 
   const subjectless = planFor("Photos?", intent, { context: [] });
   assert.equal(subjectless.presentation.kind, "text");
@@ -471,9 +477,9 @@ test("photoQuery uses the previous user subject and preserves action wording", (
 
 test("presentation allow/forbid fields match the renderer contract", () => {
   const cases = [
-    ["What is a bond?", "text", []],
-    ["Show me a photo of Mars.", "photo", ["place"]],
-    ["Show me a gallery of Mars.", "gallery", ["place", "gallery"]],
+    ["What is a bond?", "text", ["place", "gallery"]],
+    ["Show me a photo of Mars.", "visual", ["place", "gallery"]],
+    ["Show me a gallery of Mars.", "visual", ["place", "gallery"]],
     ["Draw a flowchart of checkout.", "diagram", ["flow", "architecture", "mermaid"]],
     ["Draw a chart of revenue.", "chart", ["chart"]],
     ["Show me a map of Paris.", "map", ["map"]],
@@ -500,8 +506,10 @@ test("presentation allow/forbid fields match the renderer contract", () => {
     '```json\n{"name":"ordinary data","facts":[]}\n```',
   ];
   for (const answer of ordinary) assert.equal(verifyAnswer(text, answer).ok, true, answer);
+  assert.equal(verifyAnswer(text, "```place\n{}\n```").ok, true);
+  assert.equal(verifyAnswer(text, "```gallery\n{\"images\":[]}\n```").ok, true);
   assert.equal(verifyAnswer(text, "```flow\n{}\n```").ok, false);
-  assert.equal(verifyAnswer(text, '```text\n{"name":"Mars","facts":[]}\n```').ok, false);
+  assert.equal(verifyAnswer(text, '```text\n{"name":"Mars","facts":[]}\n```').ok, true);
 });
 
 test("prose depth is an executable coverage contract", () => {

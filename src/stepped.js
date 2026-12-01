@@ -200,6 +200,7 @@ export function initialState({ body, owner, requestId, stepUnit = STEP_UNIT.roun
     mapBlocks: [],
     flightBlocks: [],
     photoBlocks: [],
+    imageCandidates: [],
     specBlocks: [],
     transitBlocks: [],
     // Cards that lead the answer, sent before the prose starts writing.
@@ -645,52 +646,18 @@ export function capProse(text, sentences) {
     .join("\n\n");
 }
 
-/**
- * Turn image-search results into the cards the answer should have shown.
- *
- * A model may call image_search and then forget the card, or write one with
- * invalid JSON. The pictures are already here, so the engine builds the hero
- * and the grid from the tool's own results.
- */
+/** Keep ranked image candidates for the writer. The engine never chooses how
+ * many to show or auto-appends a place/gallery card; that is model judgment. */
 function collectPhotoBlocks(state, query, content) {
-  if (state.photoBlocks?.length) return;
+  if (state.imageCandidates?.length) return;
   const items = [];
   const pattern = /^\d+\.\s*(.*)\nimage:\s*(\S+)(?:\npage:\s*(\S+))?/gm;
   let match = pattern.exec(String(content || ""));
-  while (match && items.length < 6) {
+  while (match && items.length < 8) {
     items.push({ title: match[1].trim(), image: match[2], page: match[3] || "" });
     match = pattern.exec(String(content || ""));
   }
-  if (items.length === 0) return;
-  let host = "";
-  try {
-    host = items[0].page ? new URL(items[0].page).hostname.replace(/^www\./, "") : "";
-  } catch {
-    host = "";
-  }
-  const blocks = [
-    {
-      lang: "place",
-      json: JSON.stringify({
-        name: query || items[0].title,
-        image: items[0].image,
-        tag: host ? `Photograph · ${host}` : "Photograph",
-        facts: [],
-      }),
-    },
-  ];
-  // A photograph is not a gallery. Only an explicit gallery/multiple-picture
-  // plan may promote the remaining stock results into a second card.
-  if (state.plan?.presentation?.kind === "gallery") {
-    const more = items.slice(1, 6).map((item) => ({ url: item.image, caption: item.title }));
-    if (more.length >= 2) {
-      blocks.push({
-        lang: "gallery",
-        json: JSON.stringify({ title: query ? `${query} in pictures` : "Photographs", images: more }),
-      });
-    }
-  }
-  state.photoBlocks = blocks;
+  state.imageCandidates = items.map((item) => ({ ...item, query }));
   state.photoStarted = true;
 }
 
@@ -801,15 +768,12 @@ export function mergeContinuation(partial, more) {
 export function offerPhotographs(state) {
   if (state.photographsOffered) return;
   const kind = state.plan?.presentation?.kind;
-  // Evidence sometimes contains a logo or page thumbnail. That does not make a
-  // text turn visual; only the current plan may offer photographs to the writer.
-  if (kind !== "photo" && kind !== "gallery") return;
-  if (!/https?:\/\/[^\s)"']+\.(?:jpe?g|png|webp)/i.test(state.evidenceText)) return;
+  if (!["text", "visual", "photo", "gallery"].includes(kind)) return;
+  const hasImages = Boolean(state.imageCandidates?.length || /https?:\/\/[^\s)"']+\.(?:jpe?g|png|webp)/i.test(state.evidenceText || ""));
+  if (!hasImages) return;
   state.photographsOffered = true;
   state.toolSystem +=
-    kind === "gallery"
-      ? "\n\nThe user asked for multiple photographs. Use the supplied gallery; do not search for more."
-      : "\n\nOne relevant photograph is supplied. Use it once; do not create or request a gallery.";
+    "\n\nRelevant image candidates are available. Choose none, one, or several according to what genuinely helps this answer. Use a place card for a primary image or a gallery for multiple images; never add irrelevant stock imagery.";
 }
 
 /**
@@ -1032,7 +996,7 @@ function routeHintFor(state, turn) {
   if (/diagram|infographic|architecture|flowchart/i.test(hint) && !["diagram", "infographic"].includes(kind)) return "";
   if (/create_document/i.test(hint) && (kind !== "document" || state.document || !documentBuildAllowed(turn))) return "";
   if (/generate_image|edit_image/i.test(hint) && (kind !== "image" || state.toolsUsed?.some((tool) => tool.ok !== false && ["generate_image", "edit_image"].includes(tool.name)))) return "";
-  if (/image_search/i.test(hint) && (!["photo", "gallery"].includes(kind) || state.photoStarted)) return "";
+  if (/image_search/i.test(hint) && (!["text", "visual", "photo", "gallery"].includes(kind) || state.photoStarted)) return "";
   if (/show_map/i.test(hint) && (kind !== "map" || state.mapBlocks?.length)) return "";
   return hint;
 }
@@ -1267,8 +1231,7 @@ async function routeStep(state, io, deps) {
   // screen; the model chooses it in the tool round and the reader sees why.
   // A photo answer needs the pictures before the prose, even when the router
   // calls the evidence tool "research".
-  const photoRequest =
-    state.plan?.presentation?.kind === "photo" || state.plan?.presentation?.kind === "gallery";
+  const photoRequest = state.plan?.presentation?.kind === "visual";
   const needsPreRun =
     routed &&
     routed.tool !== "none" &&
@@ -1362,8 +1325,8 @@ async function routeStep(state, io, deps) {
   const kind = state.plan?.presentation?.kind;
   const forbiddenVisual = new Set(state.plan?.presentation?.forbiddenTools || []);
   if (kind === "text" || kind === "diagram" || kind === "chart" || kind === "infographic") {
-    for (const name of ["image_search", "generate_image", "edit_image", "show_map"]) forbiddenVisual.add(name);
-  } else if (kind === "photo" || kind === "gallery") {
+    for (const name of ["generate_image", "edit_image", "show_map"]) forbiddenVisual.add(name);
+  } else if (kind === "visual" || kind === "photo" || kind === "gallery") {
     forbiddenVisual.add("generate_image");
     forbiddenVisual.add("edit_image");
   } else if (kind === "image") {
@@ -1381,7 +1344,7 @@ async function routeStep(state, io, deps) {
   if (turn.nativeSearch) {
     const photoStep = (state.plan?.steps || []).find((entry) => entry.tool === "image_search");
     const currentPersonPhoto =
-      ["photo", "gallery"].includes(state.plan?.presentation?.kind) &&
+      ["visual", "photo", "gallery"].includes(state.plan?.presentation?.kind) &&
       /\b(current|now|incumbent|who is|who's|present)\b/i.test(question.content) &&
       /\b(prime minister|president|minister|ceo|chairman|king|queen|leader)\b/i.test(question.content);
     const currentPersonEvidence = (state.plan?.steps || []).find(
@@ -1397,6 +1360,11 @@ async function routeStep(state, io, deps) {
       });
     }
     if (photoStep) await ensurePhotoEvidence(state, io, deps, photoStep.args || {});
+    else if (state.plan?.presentation?.kind === "text" && state.allowed.includes("image_search")) {
+      // Native search cannot call our image schema mid-write. Fetch candidates
+      // once; the writer still decides whether none, one or several are useful.
+      await ensurePhotoEvidence(state, io, deps, { query: question.content, count: 4 });
+    }
     // DeepSeek's native payload cannot call our map/image schemas. Execute those
     // explicit actions through the regular tool path before the native writer.
     if (["map", "image"].includes(state.plan?.presentation?.kind)) {
@@ -1446,7 +1414,7 @@ function photoSearchArgs(state, args = {}, kind = "photo") {
 /** Fetch a planned photograph exactly once, whichever path asks first. */
 async function ensurePhotoEvidence(state, io, deps, args = {}) {
   const kind = state.plan?.presentation?.kind;
-  if (state.photoStarted || (kind !== "photo" && kind !== "gallery")) return false;
+  if (state.photoStarted || !["text", "visual", "photo", "gallery"].includes(kind)) return false;
   if ((state.plan?.tools?.deny || []).includes("image_search")) return false;
   if (state.turn?.groups?.web !== true) return false;
   const offered = new Set((state.turn?.tools || []).map((tool) => tool.function?.name).filter(Boolean));
@@ -2069,8 +2037,9 @@ async function gatherSettle(state, io, deps) {
 export function sanitizePresentation(text, plan) {
   const kind = plan?.presentation?.kind || "text";
   const defaults = {
-    text: [],
-    photo: ["place"],
+    text: ["place", "gallery"],
+    visual: ["place", "gallery"],
+    photo: ["place", "gallery"],
     gallery: ["place", "gallery"],
     diagram: ["flow", "architecture", "mermaid"],
     chart: ["chart"],
@@ -2090,28 +2059,19 @@ export function sanitizePresentation(text, plan) {
       return kind && !allowed.has(kind) ? "" : block;
     },
   );
-  if (kind === "text" || kind === "diagram" || kind === "chart" || kind === "infographic") {
-    out = out.replace(/!\[[^\]]*\]\([^)]*\)/g, "").replace(/\n{3,}/g, "\n\n");
-  }
   return out.trim();
 }
 
 function presentationNoteFor(plan, state = null) {
   const kind = plan?.presentation?.kind || "text";
   if (kind === "text") {
-    return "Presentation: this is a text answer. Do not use photographs, galleries, maps or other visual cards. Markdown headings, lists, tables and ordinary code blocks are welcome when they make the answer clearer.";
+    return "Presentation: prose is the default, but you decide the visuals. Use no image, one relevant image, or several relevant images as the answer needs. A place card can show a primary image and a gallery can show several. Do not use maps or unrelated stock imagery; headings, lists, tables and ordinary code blocks remain welcome.";
   }
-  if (kind === "photo") {
-    const available = Boolean(state?.photoBlocks?.length || /https?:\/\/[^\s)"']+\.(?:jpe?g|png|webp)/i.test(state?.evidenceText || ""));
+  if (kind === "visual" || kind === "photo" || kind === "gallery") {
+    const available = Boolean(state?.imageCandidates?.length || /https?:\/\/[^\s)"']+\.(?:jpe?g|png|webp)/i.test(state?.evidenceText || ""));
     return available
-      ? "Presentation: the user asked for a photograph. Use the one supplied photograph once (a place card or inline image). Do not create or request a gallery and do not search for more images."
-      : "Presentation: the user asked for a photograph, but no photograph could be fetched. Say that briefly; do not invent an image or a gallery.";
-  }
-  if (kind === "gallery") {
-    const available = Boolean(state?.photoBlocks?.length || /https?:\/\/[^\s)"']+\.(?:jpe?g|png|webp)/i.test(state?.evidenceText || ""));
-    return available
-      ? "Presentation: the user explicitly asked for multiple photographs. Use the supplied gallery; do not add unrelated stock images or search for more."
-      : "Presentation: the user asked for multiple photographs, but they could not be fetched. Say so briefly; do not invent a gallery.";
+      ? "Presentation: the user asked for pictures. Choose however many genuinely help — one, several, or a gallery — using the supplied candidates. Do not feel obliged to use every image, and never add an irrelevant or wrong-person photo."
+      : "Presentation: the user asked for pictures, but no candidates could be fetched. Say that briefly; do not invent an image URL or gallery.";
   }
   if (kind === "diagram" || kind === "infographic") {
     return `Presentation: the user asked for a ${kind}. Include the planned ${kind === "diagram" ? "flow/architecture" : "infographic"} card and explain it briefly in prose.`;
@@ -2229,7 +2189,7 @@ function buildWriterSystem(state, turn, deps, { writerProvider, briefPlan, cardN
   const writerToolPolicy = writerNoTools
     ? "\n\nThis turn is a form or policy no-tools answer. Write from the conversation and established knowledge only; do not call or announce any tool."
     : turn.nativeSearch
-      ? "\n\nUse the provider's web search first, then write the answer from its results. Do not fetch stock photographs."
+      ? "\n\nUse the provider's web search first, then write the answer from its results. Image candidates may be supplied; choose none, one or several only when genuinely relevant."
       : turn.useTools && writerProvider !== "groq"
       ? "\n\nWrite the final answer now from the gathered evidence. You may call a provided tool only for a material evidence gap; otherwise call no tool. Markdown structure and planned cards are allowed. Never emit tool-call XML or a code block as a substitute for prose."
       : turn.useTools
@@ -3325,21 +3285,6 @@ async function writeStep(state, io, deps) {
         type: "delta",
         text: `\n\n\`\`\`flight\n${state.flightBlocks[state.flightBlocks.length - 1]}\n\`\`\``,
       });
-    }
-    if (state.plan?.presentation?.kind === "photo") {
-      const led = leadWithProse(answer.text);
-      if (led !== answer.text) {
-        answer.text = led;
-        io.send({ type: "reset" });
-        io.send({ type: "delta", text: answer.text });
-      }
-    }
-    for (const block of state.photoBlocks || []) {
-      if (!new RegExp("```" + block.lang).test(answer.text)) {
-        const fence = `\n\n\`\`\`${block.lang}\n${block.json}\n\`\`\``;
-        answer.text += fence;
-        io.send({ type: "delta", text: fence });
-      }
     }
     if (state.transitBlocks.length > 0 && !state.streamedText.includes("```transit")) {
       io.send({

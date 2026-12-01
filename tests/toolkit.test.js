@@ -13,10 +13,17 @@ const engine = (readFileSync(new URL("../src/index.js", import.meta.url), "utf8"
  * called "none" left the writer with no tools whatsoever, although the
  * ACTION_TOOLS comment promised those tools always stay.
  */
-test("research can offer a map, but a text plan removes unsolicited visual tools", () => {
+test("research can offer a map, while model-chosen images stay available", () => {
   assert.match(engine, /effectiveTool === "research" \? \["show_map"\] : \[\]/);
   assert.match(engine, /kind === "text" \|\| kind === "diagram"/);
-  assert.match(engine, /\["image_search", "generate_image", "edit_image", "show_map"\]/);
+  assert.match(engine, /\["generate_image", "edit_image", "show_map"\]/);
+  assert.doesNotMatch(
+    engine.slice(
+      engine.indexOf('if (kind === "text"'),
+      engine.indexOf('} else if (kind === "visual"')
+    ),
+    /"image_search"/
+  );
   assert.match(engine, /for \(const name of forbiddenVisual\) allowed\.delete\(name\)/);
 });
 

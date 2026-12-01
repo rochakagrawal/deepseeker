@@ -321,7 +321,7 @@ test("the view does not jump when a streamed answer finishes", async () => {
   assert.match(list, /if \(messages\.at\(-1\)\?\.role === 'user'\) \{/);
 });
 
-test("a physical thing stays text without an explicit photo request", () => {
+test("a physical thing stays text by default but the model may choose a photo", () => {
   const plan = buildPlan({
     intent: { intent: "answer", proposed: "none", subject: "physical", evidence: "stable", confidence: 0.9 },
     routed: { tool: "none", audit: {} },
@@ -329,7 +329,8 @@ test("a physical thing stays text without an explicit photo request", () => {
   });
   assert.equal(plan.presentation.kind, "text");
   assert.equal(plan.steps.some((step) => step.tool === "image_search"), false);
-  assert.ok(plan.presentation.forbiddenTools.includes("image_search"));
+  assert.equal(plan.presentation.forbiddenTools.includes("image_search"), false);
+  assert.deepEqual(plan.presentation.allowedCards, ["place", "gallery"]);
 });
 
 test("a bare A to B is a route, not a model round", async () => {

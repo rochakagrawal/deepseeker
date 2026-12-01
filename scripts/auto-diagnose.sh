@@ -195,7 +195,7 @@ for row in rows:
     if outcome.get("status") == "done" and "sections" in outcome and depth in ("detailed", "exhaustive") and int(outcome.get("sections") or 0) < 2:
         add("medium", "unstructured_answer", "a detailed answer had fewer than two sections", f"{outcome.get('sections') or 0} sections")
 
-    visual_cards = {"place", "gallery", "map", "flight", "transit", "chart", "flow", "architecture", "mermaid", "infographic"}
+    visual_cards = {"map", "flight", "transit", "chart", "flow", "architecture", "mermaid", "infographic"}
     cards = set(outcome.get("cards") or [])
     presentation = str(plan.get("presentation") or "")
     if verification.get("ok") is not False and presentation == "text" and cards & visual_cards:

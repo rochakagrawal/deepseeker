@@ -264,7 +264,7 @@ const IMAGE_SEARCH_TOOL = {
   function: {
     name: "image_search",
     description:
-      "Find real photographs on the web (Brave image index) and return candidate image URLs with their source page. This finds existing pictures; it does not generate them. Call it only when the current turn plan explicitly permits a photo or gallery. The plan decides whether to show one image or a gallery; do not add photographs to a text answer.",
+      "Find real photographs on the web (Brave image index) and return ranked candidate image URLs with their source page. This finds existing pictures; it does not generate them. Call it whenever one or more genuinely relevant photographs would help the answer. You decide whether to show none, one, or several; the engine never forces an image or gallery.",
     parameters: {
       type: "object",
       properties: {

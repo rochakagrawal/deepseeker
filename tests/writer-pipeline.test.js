@@ -174,7 +174,7 @@ test("the writer receives the final shape contract, never the gather-only contra
   });
   assert.match(system, /Answer depth: detailed/);
   assert.match(system, /Cover these parts in order: options → trade-offs/);
-  assert.match(system, /Presentation: this is a text answer/);
+  assert.match(system, /prose is the default, but you decide the visuals/);
   assert.doesNotMatch(system, /GATHER STEP ONLY/);
   assert.doesNotMatch(system, /Do not write the final answer/);
   assert.doesNotMatch(system, /planned diagram even though this is text/);
@@ -383,28 +383,31 @@ test("current-person photos rank the matching official portrait above a predeces
   assert.match(roleOnly[0].title, /press conference/);
 });
 
-test("a text plan strips unsolicited visual cards but keeps ordinary code", () => {
-  const plan = { presentation: { kind: "text", allowedCards: [] } };
+test("a text plan keeps the writer's chosen images and strips unrelated cards", () => {
+  const plan = { presentation: { kind: "text", allowedCards: ["place", "gallery"] } };
   const answer = [
     "A useful answer.",
     "",
-    "```place\n{\"name\":\"Stock photo\"}\n```",
+    "```place\n{\"name\":\"Relevant image\"}\n```",
     "",
     "```text\n{\"images\":[{\"url\":\"https://stock.test/x.jpg\"}]}\n```",
     "",
-    "```plaintext\n{\"name\":\"Stock place\",\"facts\":[]}\n```",
+    "```plaintext\n{\"name\":\"Relevant place\",\"facts\":[]}\n```",
     "",
     "```\n{\"images\":[{\"url\":\"https://stock.test/y.jpg\"}]}\n```",
+    "",
+    "```flow\n{\"steps\":[]}\n```",
     "",
     "```json\n{\"rows\":[{\"id\":1}]}\n```",
     "",
     "```javascript\nconsole.log('ok')\n```",
   ].join("\n");
   const cleaned = sanitizePresentation(answer, plan);
-  assert.doesNotMatch(cleaned, /```place/);
-  assert.doesNotMatch(cleaned, /```text/);
-  assert.doesNotMatch(cleaned, /```plaintext/);
-  assert.doesNotMatch(cleaned, /```\n\{/);
+  assert.match(cleaned, /```place/);
+  assert.match(cleaned, /```text/);
+  assert.match(cleaned, /```plaintext/);
+  assert.match(cleaned, /```\n\{/);
+  assert.doesNotMatch(cleaned, /```flow/);
   assert.match(cleaned, /```json/);
   assert.match(cleaned, /```javascript/);
 });
@@ -439,8 +442,9 @@ test("a current text plan ignores a photo classifier hint and never reads a conv
     }),
   });
   assert.equal(state.phase, "gather");
-  assert.equal(state.allowed.includes("image_search"), false);
+  assert.equal(state.allowed.includes("image_search"), true);
   assert.equal(state.plan.presentation.kind, "text");
+  assert.equal(state.plan.steps.some((step) => step.tool === "image_search"), false);
 });
 
 test("a disabled web group rejects research and removes stale planned steps", async () => {
@@ -515,31 +519,49 @@ test("routed research runs in a separate step from classification", async () => 
   assert.equal(executions, 1);
 });
 
-test("native text search fetches no stock image, while an explicit native photo fetches exactly one", async () => {
+test("native search supplies image candidates but never appends a card itself", async () => {
   const base = writerState().turn;
   const textPlan = writerState().plan;
   const nativeIO = io();
   nativeIO.env = { DB: { prepare: () => ({ bind: () => ({ run: async () => {} }) }) } };
   const textState = writerState({ phase: "route" });
-  textState.turn = { ...base, nativeSearch: true, plan: { ...base.plan, deadlineMs: 180_000 } };
-  textState.turnLimits = { turnMs: 180_000, toolMs: 120_000 };
+  textState.turn = {
+    ...base,
+    nativeSearch: true,
+    groups: { web: true },
+    tools: [
+      { type: "function", function: { name: "research" } },
+      { type: "function", function: { name: "image_search" } },
+    ],
+    plan: { ...base.plan, deadlineMs: 180_000 },
+  };
+  textState.turnLimits = { turnMs: 180_000, toolMs: 120_000, subrequests: 42 };
+  let textImages = 0;
   await runStep({
     state: textState,
     io: nativeIO,
     deps: writerDeps({
       routeQuestion: async () => { throw new Error("native search must not route"); },
-      planWithoutRouting: () => textPlan,
-      executeTool: async () => { throw new Error("text native search must not fetch images"); },
+      planWithoutRouting: () => ({ ...textPlan, presentation: { ...textPlan.presentation, allowedCards: ["place", "gallery"], allowedTools: ["image_search"] } }),
+      planWithAvailableTools,
+      executeTool: async () => {
+        textImages += 1;
+        return "Images (1):\n\n1. Red panda\nimage: https://images.test/red-panda.jpg\npage: https://page.test/red-panda";
+      },
       toolkit: {},
       actionTools: [],
+      TOOL_STATUS: { image_search: "Finding photographs…" },
     }),
   });
   assert.equal(textState.phase, "gather");
+  assert.equal(textImages, 1);
+  assert.equal(textState.imageCandidates.length, 1);
+  assert.equal(textState.photoBlocks.length, 0);
 
   const photoPlan = {
     ...textPlan,
-    presentation: { kind: "photo", cards: ["place"], required: true, allowedCards: ["place"], allowedTools: ["image_search"], forbiddenTools: ["generate_image", "edit_image", "show_map"] },
-    steps: [{ tool: "image_search", args: { query: "red panda", count: 1 }, why: "presentation", required: true }],
+    presentation: { kind: "visual", cards: [], required: false, allowedCards: ["place", "gallery"], allowedTools: ["image_search"], forbiddenTools: ["generate_image", "edit_image", "show_map"] },
+    steps: [{ tool: "image_search", args: { query: "red panda", count: 4 }, why: "presentation", required: true }],
   };
   const photoState = writerState({ phase: "route" });
   photoState.turn = {
@@ -570,8 +592,8 @@ test("native text search fetches no stock image, while an explicit native photo 
   });
   assert.equal(imageCalls.length, 1);
   assert.equal(imageCalls[0].args.count, 4);
-  assert.equal(photoState.photoBlocks.length, 1);
-  assert.equal(photoState.photoBlocks[0].lang, "place");
+  assert.equal(photoState.imageCandidates.length, 1);
+  assert.equal(photoState.photoBlocks.length, 0);
 });
 
 test("a native map action runs through the regular map tool before writing", async () => {

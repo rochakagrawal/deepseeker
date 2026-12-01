@@ -158,21 +158,11 @@ test("an infographic is a designed SVG one-pager", () => {
   assert.match(policy, /wantsInfographic/);
 });
 
-test("image results become cards even when the writer forgets them", () => {
+test("image results are candidates for the writer, never engine-appended cards", () => {
   const stepped = readFileSync(new URL("../src/stepped.js", import.meta.url), "utf8");
   assert.match(stepped, /function collectPhotoBlocks/);
-  assert.match(stepped, /name === "image_search" && entry\.ok/);
-  assert.match(stepped, /state\.photoBlocks/);
-  // Both card fences are appended when the answer lacks them.
-  assert.match(stepped, /block\.lang/);
-  assert.match(stepped, /const fence =/);
-  // Verification runs after those appends: a photo turn whose cards came from
-  // the engine was recorded as missing both, because the check ran first.
-  const appended = stepped.indexOf("for (const block of state.photoBlocks");
-  const verified = stepped.indexOf("deps.verifyAnswer(state.plan, answer.text)");
-  assert.ok(appended > 0 && verified > 0, "both the append and the check must exist");
-  assert.ok(
-    verified > appended,
-    "the answer must be verified after engine-supplied cards are appended",
-  );
+  assert.match(stepped, /state\.imageCandidates/);
+  assert.doesNotMatch(stepped, /for \(const block of state\.photoBlocks/);
+  assert.doesNotMatch(stepped, /state\.photoBlocks = blocks/);
+  assert.match(stepped, /Choose none, one, or several/);
 });
