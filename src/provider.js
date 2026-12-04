@@ -28,21 +28,27 @@ function fitGroq(messages, systemPrompt) {
   const budgetChars = 9000;
   const size = () => JSON.stringify(clone).length + system.length;
   if (size() > budgetChars) {
-    // Evidence can arrive as a tool result or as a pre-run "Evidence gathered"
-    // user message. Trim both; keep the last message, which is the question.
-    const tools = clone
-      .slice(0, -1)
-      .filter((message) => message.role === "tool" || message.role === "user" || message.role === "assistant")
-      .sort((a, b) => String(b.content || "").length - String(a.content || "").length);
-    for (const message of tools) {
+    const isEvidence = (message) => /\[\[BEGIN UNTRUSTED|^Evidence gathered|^Verification evidence|^--- https?:/m.test(String(message.content || ""));
+    const latestQuestion = clone.findLastIndex((message) => message.role === "user" && !isEvidence(message));
+    const earlier = clone.slice(0, -1)
+      .filter((message, index) => index !== latestQuestion && !isEvidence(message));
+    for (const message of earlier) {
       if (size() <= budgetChars) break;
-      const over = size() - budgetChars;
-      const keep = Math.max(400, String(message.content || "").length - over - 200);
-      message.content =
-        message.role === "assistant"
-          ? // A continuation needs the end of the answer, not its opening.
-            `…${String(message.content || "").slice(-keep)}`
-          : `${String(message.content || "").slice(0, keep)}\n[trimmed to fit the free-tier token budget]`;
+      const content = String(message.content || "");
+      const keep = Math.max(160, content.length - (size() - budgetChars) - 80);
+      if (keep >= content.length) continue;
+      message.content = message.role === "assistant"
+        ? `…${String(message.content || "").slice(-keep)}`
+        : `${content.slice(0, keep)}…`;
+    }
+    for (const message of clone.filter(isEvidence)) {
+      if (size() <= budgetChars) break;
+      const content = String(message.content || "");
+      const sections = content.split(/\n(?=--- https?:)/);
+      if (sections.length < 2) continue;
+      const keep = Math.max(250, Math.floor((content.length - (size() - budgetChars) - 180) / sections.length));
+      message.content = sections.map((section) => section.slice(0, keep)).join("\n") +
+        "\n[[END OF TRIMMED UNTRUSTED OUTPUT]]";
     }
   }
   if (size() > budgetChars) {
@@ -89,12 +95,16 @@ function abortableDelay(ms, signal) {
  * One short retry turns that into a slightly slower answer instead of an error
  * banner the user has to dismiss and resend.
  */
-async function postProvider(url, options, maxAttempts = 3) {
+function canRetryImmediately(response, deferRateLimit) {
+  return !response.ok && TRANSIENT_STATUS.has(response.status) && !(deferRateLimit && response.status === 429);
+}
+
+async function postProvider(url, options, maxAttempts = 3, deferRateLimit = false) {
   // Two short retries turn a burst of 503s into a slightly slower answer. Only
   // after both fail is the paid fallback worth spending on.
   for (let attempt = 0; ; attempt += 1) {
     const response = await fetch(url, options);
-    if (response.ok || attempt >= maxAttempts - 1 || !TRANSIENT_STATUS.has(response.status)) return response;
+    if (attempt >= maxAttempts - 1 || !canRetryImmediately(response, deferRateLimit)) return response;
     await abortableDelay(attempt === 0 ? 400 : 1200, options.signal);
   }
 }
@@ -118,11 +128,11 @@ function isProviderDown(error) {
 }
 
 /**
- * The paid API is the safety net, not the default: it is only used when the
- * subscription gateway fails, and with the cheapest model it offers.
+ * The separately billed API can back up a subscription call only when the
+ * deployment explicitly enables paid fallback.
  */
 export function fallbackFor(env, provider) {
-  if (provider === "deepseek" || provider === "groq") return null;
+  if (env?.ALLOW_PAID_PROVIDER_FALLBACK !== "true" || provider === "deepseek" || provider === "groq") return null;
   const key = serverKey(env, "deepseek");
   return key ? { key, model: DEEPSEEK_DEFAULT_MODEL } : null;
 }
@@ -194,7 +204,7 @@ async function callProviderOnce({ provider, model, messages, systemPrompt, key, 
     headers,
     body: JSON.stringify(payload),
     signal: signal || AbortSignal.timeout(60000),
-  }, maxAttempts);
+  }, maxAttempts, provider === "groq");
   if (provider === "groq" && response.status === 429 && maxAttempts > 1) {
     const hint = await response.clone().text().catch(() => "");
     const after = Number(response.headers.get("retry-after"));
@@ -207,7 +217,7 @@ async function callProviderOnce({ provider, model, messages, systemPrompt, key, 
       headers,
       body: JSON.stringify(payload),
       signal: signal || AbortSignal.timeout(60000),
-    }, maxAttempts);
+    }, 1);
   }
   const text = await response.text();
   let data = null;
@@ -653,7 +663,7 @@ async function streamProviderOnce({
   // A 503 or 429 here used to surface as an error; one retry turns a brief
   // overload into a slower answer instead.
   let response = await sendOnce();
-  for (let attempt = 0; attempt < maxAttempts - 1 && !response.ok && TRANSIENT_STATUS.has(response.status); attempt += 1) {
+  for (let attempt = 0; attempt < maxAttempts - 1 && canRetryImmediately(response, provider === "groq"); attempt += 1) {
     await abortableDelay(attempt === 0 ? 400 : 1200, signal);
     response = await sendOnce();
   }

@@ -1382,6 +1382,47 @@ export function allocateResearchUrls(perQuery, wanted) {
   return out;
 }
 
+// A film's promotional synopsis often ends at the premise. Ask MediaWiki for
+// the matching article and its Plot section in one bounded public request.
+export async function readFilmPlot(subject, fetchImpl = fetch) {
+  const disambiguated = String(subject || "").trim().slice(0, 180);
+  const title = disambiguated.split(/\b(?:film|movie)\b/i)[0].trim().replace(/["']/g, "");
+  if (title.length < 2) return null;
+  const cast = (disambiguated.split(/\b(?:film|movie)\b/i)[1]?.toLowerCase().match(/[a-z]{3,}/g) || [])
+    .filter((word) => !["with", "from", "and", "starring", "without", "pictures", "images", "posters"].includes(word))
+    .slice(0, 6);
+  const castQuery = cast.map((word) => `"${word}"`).join(" ");
+  const url = new URL("https://en.wikipedia.org/w/api.php");
+  url.search = new URLSearchParams({
+    action: "query", generator: "search", gsrsearch: `intitle:"${title}" ${castQuery || "film"}`,
+    gsrnamespace: "0", gsrlimit: "1", prop: "extracts", explaintext: "1", exsectionformat: "wiki",
+    format: "json", formatversion: "2",
+  }).toString();
+  try {
+    const response = await fetchImpl(url, {
+      headers: { "user-agent": "DeepSeeker/1.0 (film plot lookup)" },
+      signal: AbortSignal.timeout(4500),
+    });
+    if (!response.ok) return null;
+    const data = JSON.parse(await readCappedText(response, 256000));
+    const pages = (data.query?.pages || []).sort((a, b) => a.index - b.index);
+    for (const page of pages) {
+      const name = String(page.title || "");
+      if (name.toLowerCase().split(" (")[0] !== title.toLowerCase()) continue;
+      const extract = String(page.extract || "");
+      if (!cast.every((word) => extract.slice(0, 3000).toLowerCase().includes(word))) continue;
+      const plot = /(?:^|\n)==\s*(?:Plot|Synopsis)\s*==\s*\n([\s\S]*?)(?=\n==[^=]|$)/i.exec(extract)?.[1]?.trim();
+      if (plot) return {
+        url: `https://en.wikipedia.org/wiki/${encodeURIComponent(name.replace(/ /g, "_"))}#Plot`,
+        text: plot.length <= 3600 ? plot : `${plot.slice(0, 1900)}\n\n[Middle excerpt omitted]\n\n${plot.slice(-1550)}`,
+      };
+    }
+  } catch {
+    // The web results still provide alternate plot sources.
+  }
+  return null;
+}
+
 async function runResearch(env, args, provider, options = {}) {
   const trace = typeof options.onTrace === "function" ? options.onTrace : undefined;
   const query = cleanSearchQuery(args?.query) || String(args?.query || "").trim().slice(0, 300);
@@ -1403,7 +1444,8 @@ async function runResearch(env, args, provider, options = {}) {
   // the same words but split them into different sub-questions must not share
   // one cached packet. Without this, fixing the splitter still served the old
   // packet for fifteen minutes.
-  const planned = Array.isArray(args?.queries)
+  if (args?.targeted) pagesWanted = 1;
+  const planned = !args?.targeted && Array.isArray(args?.queries)
     ? args.queries.map((entry) => cleanSearchQuery(entry)).filter(Boolean).slice(0, 4)
     : [];
   // A shared three-page pool silently starved the fourth sub-question. Guarantee
@@ -1411,8 +1453,8 @@ async function runResearch(env, args, provider, options = {}) {
   pagesWanted = Math.max(pagesWanted, Math.min(6, planned.length));
   // Cached in R2, not D1: a repeat question inside 15 minutes costs no search
   // quota and no database read at all.
-  const deep = args?.deep === true;
-  const cacheKey = await researchKey(query, pagesWanted, deep, planned);
+  const deep = !args?.targeted && args?.deep === true;
+  const cacheKey = await researchKey(query, pagesWanted, deep, ["coverage-v2", args?.film || "", ...(args?.targeted ? ["targeted"] : []), ...(args?.prioritizePlanned ? ["planned-first"] : []), ...planned]);
   try {
     const hit = await env.MEDIA.get(cacheKey);
     if (hit) {
@@ -1442,13 +1484,15 @@ async function runResearch(env, args, provider, options = {}) {
   // actually answered it (a cave's construction method, for instance).
   // Literal question plus up to two rewritten angles. With no expansion (no
   // key, a failed call) it falls back to a plain variant so nothing regresses.
-  const expanded = await expandQueries(env, `${query} ${focus}`.trim(), region);
+  const expanded = args?.targeted ? [] : await expandQueries(env, `${query} ${focus}`.trim(), region);
   // Each side of a named comparison gets its own search before any generic
   // expansion: "X and Y" is two questions wearing one sentence.
-  const sides = comparisonQueries(query);
+  const sides = args?.targeted ? [] : comparisonQueries(query);
   // The planner's decomposition comes first when it exists, then the named
   // comparison sides, then the rephrased angles.
-  const queries = [...new Set([query, ...planned, ...sides, ...expanded])].slice(0, 4);
+  const orderedQueries = args?.prioritizePlanned ? [...planned, query] : [query, ...planned];
+  const queries = [...new Set([...orderedQueries, ...sides, ...expanded])].slice(0, 4);
+  const coverageTopics = [...new Set([...planned, ...sides])].filter((topic) => queries.includes(topic));
   if (planned.length > 0) {
     trace?.({ kind: "plan", note: `sub-questions: ${planned.join(" / ").slice(0, 180)}` });
   }
@@ -1464,7 +1508,7 @@ async function runResearch(env, args, provider, options = {}) {
     // a note that says "two engines" when the second was never needed is a lie
     // the trace would preserve.
     note: `${queries.length} ${queries.length === 1 ? "query" : "queries"} · ${pagesWanted} pages wanted · fallback engine ${
-      alternateSearchEngine(env, provider) || "none"
+      (!args?.targeted && alternateSearchEngine(env, provider)) || "none"
     }`,
     queries,
   });
@@ -1475,44 +1519,40 @@ async function runResearch(env, args, provider, options = {}) {
   // A second index widens the net only when it is a different index. Choosing
   // "brave" blind meant every research call searched the same query twice on
   // the same engine — the trace showed four searches where two were done.
-  const second = alternateSearchEngine(env, provider);
+  const second = args?.targeted ? "" : alternateSearchEngine(env, provider);
   // One search per query by default. A second index is worth its quota only
   // when the first came back thin — two indexes that both answer well return
   // the same pages, and the duplicate cost was visible in every trace: four
   // searches for two queries, twice the latency, twice the allowance.
-  const primary = await Promise.all(
-    queries.map((variant) =>
+  const [primary, filmPlot] = await Promise.all([
+    Promise.all(queries.map((variant) =>
       runWebSearch(env, { query: variant, count: 10, objective: goal }, provider, trace).catch(() => ""),
-    ),
-  );
+    )),
+    args?.film ? readFilmPlot(args.film) : null,
+  ]);
+  const filmExtract = filmPlot ? `--- ${filmPlot.url} ---\n${filmPlot.text}` : "";
+  if (filmPlot) trace?.({ kind: "read", url: filmPlot.url, chars: filmPlot.text.length, mode: "plot" });
   const thin = (text) => (String(text || "").match(/https?:\/\//g) || []).length < 2;
-  let secondary = [];
-  if (second) {
-    // One second-index retry is enough to recover a thin packet. Retrying every
-    // query on both indexes could double the search subrequests past the free
-    // invocation ceiling.
-    const weak = queries.filter((_, index) => thin(primary[index])).slice(0, 1);
-    if (weak.length > 0) {
-      secondary = await Promise.all(
-        weak.map((variant) =>
-          runWebSearch(env, { query: variant, count: 10, objective: goal }, second, trace).catch(() => ""),
-        ),
-      );
-    }
-  }
+  // Recover at most one thin query to stay within the invocation budget.
+  const weakIndex = second ? primary.findIndex(thin) : -1;
+  const secondary = weakIndex < 0 ? "" : await runWebSearch(
+    env, { query: queries[weakIndex], count: 10, objective: goal }, second, trace,
+  ).catch(() => "");
   // Identical result blocks are one result: a fallback engine that collapsed
   // onto the first one must not duplicate the evidence or the sources.
   const unique = new Map();
-  for (const set of [...primary, ...secondary]) {
+  for (const set of [...primary, secondary]) {
     if (!set) continue;
     const key = set.slice(0, 200);
     if (!unique.has(key)) unique.set(key, set);
   }
   const results = [...unique.values()].join("\n\n");
 
-  const perQuery = primary.map((text) =>
-    [...new Set((String(text || "").match(/https?:\/\/[^\s)"']+/g) || []).map((url) => url.replace(/[.,;]+$/, "")))],
-  );
+  const perQuery = primary.map((text, index) => {
+    const candidates = index === weakIndex && secondary ? `${secondary}\n${text}` : text;
+    const urls = (String(candidates || "").match(/https?:\/\/[^\s)"']+/g) || []);
+    return [...new Set(urls.map((url) => url.replace(/[.,;]+$/, "")))];
+  });
   // Deep looks at more pages, then keeps the ones that share the most words
   // with the question — a cheap rerank, but it puts the relevant page first.
   const targetPages = Math.min(5, deep ? Math.max(pagesWanted, 5) : pagesWanted);
@@ -1521,8 +1561,8 @@ async function runResearch(env, args, provider, options = {}) {
   // Hard ceiling per page. A heavy news site can hold Jina or Firecrawl for
   // twenty seconds, and one slow page must not decide how long the whole
   // answer takes: whatever has arrived by then is what we use.
-  if (chosen.length === 0) {
-    return `Research: ${query}${focus ? ` (looking for: ${focus})` : ""}\n\nSearch results:\n${results}`;
+  if (chosen.length === 0 && !filmPlot) {
+    return `Research: ${query}\nResearch coverage: ${JSON.stringify(coverageTopics.map((topic) => ({ topic, read: false })))}\n\nSearch results:\n${results}`;
   }
   // Each page is read against the question, not from its top: a spec whose
   // answer sits in section 7 must not lose that section to its navigation.
@@ -1533,6 +1573,7 @@ async function runResearch(env, args, provider, options = {}) {
   // sites then cost eighteen seconds before the writer starts. The search
   // snippets are already in the packet, so a short deadline is enough.
   const pageDeadline = pagesWanted <= 1 ? 5000 : 9000;
+  const readable = new Set();
   const pages = await Promise.all(
     chosen.map(async (url) => {
       const page = await Promise.race([
@@ -1540,7 +1581,9 @@ async function runResearch(env, args, provider, options = {}) {
         new Promise((resolve) => setTimeout(() => resolve(null), pageDeadline)),
       ]);
       if (!page) return "";
-      const picked = focusedReading(page.text, question, 3200);
+      const topic = queries[perQuery.findIndex((candidates) => candidates.includes(url))] || question;
+      const picked = focusedReading(page.text, topic, 3200);
+      if (page.via !== "partial" && String(page.text || "").trim()) readable.add(url);
       const shown = picked ? picked.text : page.text;
       const marks = [];
       if (page.via === "partial") {
@@ -1602,6 +1645,7 @@ async function runResearch(env, args, provider, options = {}) {
           ]);
           if (!page) return "";
           const picked = focusedReading(page.text, question, 3200);
+          if (page.via !== "partial" && String(page.text || "").trim()) readable.add(url);
           const shown = picked ? picked.text : page.text;
           trace?.({ kind: "read", url, chars: shown.length, mode: picked ? "focused" : "full" });
           return `--- ${page.url}${page.title ? ` (${page.title})` : ""} ---\n${shown}`;
@@ -1636,12 +1680,17 @@ async function runResearch(env, args, provider, options = {}) {
     .slice(0, 3)
     .map((entry) => entry.url);
 
+  const coverage = coverageTopics.map((topic) => ({
+    topic,
+    read: (perQuery[queries.indexOf(topic)] || []).some((url) => readable.has(url)),
+  }));
   const packet = [
     `Research: ${query}${focus ? ` (looking for: ${focus})` : ""}`,
     "",
+    coverage.length ? `Research coverage: ${JSON.stringify(coverage)}` : "",
     "Search results:",
     results,
-    deepened ? `\nFull text of the most relevant pages:\n${deepened}` : "",
+    filmExtract || deepened ? `\nFull text of the most relevant pages:\n\n${[filmExtract, deepened].filter(Boolean).join("\n\n")}` : "",
     images.length ? `\nImages on those pages:\n${images.map((url) => `- ${url}`).join("\n")}` : "",
   ]
     .filter(Boolean)
@@ -1697,11 +1746,12 @@ async function flightRoute(icao) {
  */
 export function toolCost(name, options = {}) {
   if (name === "research") {
+    if (options.targeted) return 18;
     // Up to four queries × four provider attempts, one four-attempt second-index
     // retry, plus four reader tiers for each page. Query expansion and the gather
     // model are the two subrequests reserved by the engine's guard.
     const pages = Math.max(0, Math.min(5, Number(options.pages) || (options.deep ? 5 : 3)));
-    return pages * 4 + 20;
+    return pages * 4 + 20 + (options.film ? 1 : 0);
   }
   if (name === "read_url") return 4;
   if (name === "image_search" || name === "web_search") return 1;

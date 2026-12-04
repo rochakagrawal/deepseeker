@@ -38,9 +38,10 @@ import { deriveFrom, derivationNote } from "./lib/derive.js";
 import { flightDateFor, flightFollowUp, flightIntent, lastFlightNumber } from "./lib/flightDate.js";
 import { chooseIntent, intentPrompt } from "./lib/intent.js";
 import { GEMINI_MODELS, GROQ_MODELS, WRITER_MODEL_IDS } from "./lib/models.js";
-import { decide } from "./lib/policy.js";
+import { decide, directChat } from "./lib/policy.js";
 import { buildPlan, planWithAvailableTools, verifyAnswer } from "./lib/plan.js";
 import { contextMessages } from "./lib/context.js";
+import { canPassPhotos, photoFallback, PHOTO_GUIDANCE, photosForTurn } from "./lib/vision.js";
 import { ACTION_TOOLS, TOOLKIT } from "./lib/capabilities.js";
 import { assessEvidence, evidenceBrief, looksLikeQuestionnaire } from "./lib/evidence.js";
 import { checkClaims, findContradictions } from "./lib/claims.js";
@@ -932,19 +933,23 @@ async function imageCapableModels() {
   }
 }
 
-async function describeImages({ key, conversationId, parts }) {
+async function describeImages({ key, conversationId, parts, question }) {
   const prompt =
-    "Transcribe and describe these images for someone who cannot see them. " +
-    "Include every piece of text verbatim, all numbers, labels, table rows and headings. " +
-    "If it is a photo or diagram, describe what is shown and where things are.";
+    "Describe the supplied photos for a writer that cannot see them. " +
+    "Separate directly visible observations, tentative interpretations, and the next view needed. " +
+    "Give relative positions, relevant text and labels, and any differences between photos. " +
+    "Avoid guessing the function of a feature based only on its shape. " +
+    `Reader's question: ${String(question || "").slice(0, 2000)}`;
   const result = await callProvider({
     provider: "opencode-go",
     model: VISION_MODEL,
     messages: [{ role: "user", content: [{ type: "text", text: prompt }, ...parts] }],
-    systemPrompt: "",
+    systemPrompt: SECURITY_NOTE,
     key,
     conversationId,
     reasoningEffort: "none",
+    maxAttempts: 1,
+    signal: AbortSignal.timeout(25000),
   });
   return result.text;
 }
@@ -1673,7 +1678,8 @@ async function prepareTurn(request, env, owner = "") {
   // A retired id in a stored conversation maps to the provider default.
   if (/^deepseek-v4-pro$/i.test(modelForTurn)) modelForTurn = defaultModel(env, provider);
 
-  const images = Array.isArray(body.images) ? body.images.filter((item) => typeof item === "string") : [];
+  const uploads = Array.isArray(body.images) ? body.images.filter((item) => typeof item === "string") : [];
+  const images = photosForTurn(body.message, uploads, conversation.messages);
   let resolved;
   try {
     resolved = await resolveImages(env, images, owner);
@@ -1702,34 +1708,33 @@ async function prepareTurn(request, env, owner = "") {
         }
       : {}),
     timestamp: now,
-    ...(resolved.urls.length > 0 ? { images: resolved.urls } : {}),
+    ...(uploads.length && resolved.urls.length ? { images: resolved.urls } : {}),
   };
   let questionContent = body.message;
   let visionUsed = false;
+  let photoInput = images.length && !resolved.parts.length ? "unavailable" : "";
+  if (photoInput) questionContent = photoFallback(body.message, "", wrapUntrusted);
   if (resolved.parts.length > 0) {
-    // Only borrow a vision model when the chosen one cannot see images. Most
-    // Go models can, including the default DeepSeek V4.1 Flash.
-    const capable = provider === "opencode-go" ? await imageCapableModels() : null;
-    const readsImages = Boolean(capable?.has(modelForTurn));
+    const capable = provider === "opencode-go" && writerProvider === "opencode-go" ? await imageCapableModels() : null;
+    const readsImages = canPassPhotos({ capable, provider, modelForTurn, researchModel, writerProvider, writerModel });
 
     if (readsImages) {
       questionContent = [{ type: "text", text: body.message }, ...resolved.parts];
+      visionUsed = true;
+      photoInput = "pixels";
     } else {
-      const visionKey = serverKey(env, "opencode-go");
+      let seen = "";
+      const visionKey = provider === "opencode-go" ? key : serverKey(env, "opencode-go");
       if (visionKey) {
         try {
-          const seen = await describeImages({
-            key: visionKey,
-            conversationId: conversation.id,
-            parts: resolved.parts,
-          });
-          questionContent = `${body.message}\n\n---\nWhat the attached image shows:\n${seen}`;
-          visionUsed = true;
+          seen = await describeImages({ key: visionKey, conversationId: conversation.id, parts: resolved.parts, question: body.message });
         } catch {
-          // A failed read must not block the question; the text still goes.
-          questionContent = body.message;
+          // Let the writer explain that it has no visual evidence for this turn.
         }
       }
+      questionContent = photoFallback(body.message, seen, wrapUntrusted);
+      visionUsed = Boolean(seen.trim());
+      photoInput = visionUsed ? "description" : "unavailable";
     }
   }
   // The stepped engine serialises this value between alarms. Keep only short
@@ -1742,7 +1747,7 @@ async function prepareTurn(request, env, owner = "") {
       ]
     : questionContent;
 
-  return { body, provider, key, groups, tools, useTools, webProvider, toolChoice, generatedImageUrl, imageGenError, conversation, reasoningEffort, effortForTurn, systemText, contextText, shapeText, context, modelForTurn, writerModel, writerProvider, writerKey, researchModel, question, questionContent, questionContentRefs, visionUsed, resolved, imageCount: resolved.parts.length, memory, reference, fastRequested, deepResearch, forceSearch, unreadableAttachment: attachmentUnreadable, plan, reasoningMode, region: userRegion };
+  return { body, provider, key, groups, tools, useTools, webProvider, toolChoice, generatedImageUrl, imageGenError, conversation, reasoningEffort, effortForTurn, systemText, contextText, shapeText, context, modelForTurn, writerModel, writerProvider, writerKey, researchModel, question, questionContent, questionContentRefs, visionUsed, photoInput, photoReferences: resolved.urls.slice(0, MAX_IMAGES_PER_MESSAGE), resolved, imageCount: resolved.parts.length, memory, reference, fastRequested, deepResearch, forceSearch, unreadableAttachment: attachmentUnreadable, plan, reasoningMode, region: userRegion };
 }
 
 async function chat(request, env, owner = "") {
@@ -1760,7 +1765,7 @@ async function chat(request, env, owner = "") {
   const began = await beginTurn(env, requestId, conversation.id);
   if (began.duplicate) {
     const stored = began.conversationId ? await loadConversation(env, began.conversationId, owner) : null;
-    if (began.status === "done" && stored) {
+    if (["done", "partial"].includes(began.status) && stored) {
       return json({ conversation: stored, memoryUsed: 0, referenced: [], toolsUsed: [] });
     }
     if (began.status === "running") {
@@ -1796,7 +1801,7 @@ async function chat(request, env, owner = "") {
       provider,
       model: modelForTurn,
       messages: [...context, { role: "user", content: questionContent }],
-      systemPrompt: systemText,
+      systemPrompt: turn.imageCount ? `${systemText}\n\n${PHOTO_GUIDANCE}` : systemText,
       key,
       conversationId: conversation.id,
       reasoningEffort: effortForTurn,
@@ -2116,11 +2121,11 @@ function waitForRunningTurn(env, requestId, conversationId, owner = "") {
         const row = await env.DB.prepare("SELECT status FROM turn_log WHERE id = ?")
           .bind(requestId)
           .first();
-        if (row?.status === "done") {
+        if (["done", "partial"].includes(row?.status)) {
           const stored = conversationId ? await loadConversation(env, conversationId, owner) : null;
           if (stored) {
             send({ type: "started", id: stored.id });
-            send({ type: "done", conversation: stored, toolsUsed: [], memoryUsed: 0, referenced: [] });
+            send({ type: "done", incomplete: row.status === "partial", conversation: stored, toolsUsed: [], memoryUsed: 0, referenced: [] });
             controller.close();
             return;
           }
@@ -2485,7 +2490,7 @@ async function geminiRoute(env, prompt) {
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
             contents: [{ role: "user", parts: [{ text: prompt }] }],
-            generationConfig: { temperature: 0, maxOutputTokens: 200 },
+            generationConfig: { temperature: 0, maxOutputTokens: 500 },
           }),
           // A slow router must not tax the answer: 3.5 s is enough for
           // flash-lite on a short prompt, and Groq takes over after that.
@@ -2526,12 +2531,10 @@ async function classifyWithModel(env, prompt) {
           model,
           messages: [{ role: "user", content: prompt }],
           temperature: 0,
-          max_tokens: 240,
+          max_tokens: 500,
         }),
-        // The classifier is on the critical path now. 1.8 s per model leaves
-        // room for one attempt inside the 2.5 s race; a slow provider falls
-        // through to the heuristics rather than stalling the answer.
-        signal: AbortSignal.timeout(1800),
+        // The outer 4 s route deadline still bounds classification.
+        signal: AbortSignal.timeout(2600),
       });
       if (!response.ok) {
         console.log(`groq route ${model} failed: ${response.status} ${(await response.text().catch(() => "")).slice(0, 160)}`);
@@ -2539,7 +2542,7 @@ async function classifyWithModel(env, prompt) {
       }
       const body = await response.json();
       const raw = String(body?.choices?.[0]?.message?.content || "").trim();
-      if (raw) return { raw, model };
+      if (raw && body?.choices?.[0]?.finish_reason !== "length") return { raw, model };
     } catch {
       // Try the next model.
     }
@@ -2571,7 +2574,7 @@ async function classifyWithDirect(env, prompt) {
       },
       body: JSON.stringify({
         model: "deepseek-flash",
-        max_tokens: 400,
+        max_tokens: 500,
         messages: [{ role: "user", content: prompt }],
         thinking: { type: "disabled" },
         stream: false,
@@ -2623,11 +2626,12 @@ async function routeQuestion(env, question, context = [], options = {}) {
   // file GST" both fell through the gaps. A hard 2.5 s budget keeps a slow or
   // rate-limited classifier from taxing the turn; when it misses, the
   // heuristics still answer in microseconds.
-  // No verdict cache: every turn asks the classifier. A cached verdict made a
+  // No verdict cache: a cached verdict made a
   // prompt change invisible for a day, and the classifier is a free call that
   // takes ~350 ms when it is healthy.
-  const classified = await Promise.race([
-    classifyWithModel(env, intentPrompt(question, recent, region)),
+  const skipClassifier = directChat(question, options);
+  const classified = skipClassifier ? null : await Promise.race([
+    classifyWithModel(env, intentPrompt(question, recent, region, { images: options.images })),
     new Promise((resolve) => setTimeout(() => resolve(null), 4000)),
   ]);
   const chosen = chooseIntent({ classified, question });
@@ -2639,6 +2643,8 @@ async function routeQuestion(env, question, context = [], options = {}) {
     question,
     context,
     deep: options.deep === true,
+    images: options.images,
+    forceSearch: options.forceSearch,
     reasoningMode: options.reasoningMode || "",
   });
   // One plan per turn: the engine, writer and verifier read this, not the
@@ -2996,6 +3002,7 @@ export async function steppedChat(request, env, owner = "", ctx = null, options 
         send({ type: "started", id: result.replay.id });
         send({
           type: "done",
+          incomplete: Boolean(result.incomplete),
           conversation: result.replay,
           toolsUsed: [],
           memoryUsed: 0,
@@ -5309,6 +5316,7 @@ export class TurnRoom {
       io.send({ type: "started", id: result.replay.id });
       io.send({
         type: "done",
+        incomplete: Boolean(result.incomplete),
         conversation: result.replay,
         toolsUsed: [],
         memoryUsed: 0,

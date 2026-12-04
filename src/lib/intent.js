@@ -285,7 +285,7 @@ export function heuristicIntent(question) {
   return null;
 }
 
-export const INTENT_SCHEMA = `{"intent":"answer|lookup|form|action|follow_up|clarify","topic":"three to six words","requires_external_data":true|false,"proposed":"none|web|flight|gmail|calendar|market|math|map|transit|github|cloudflare|sg_data|document|image|other","entities":{"flight_number":"","symbol":"","location":"","url":""},"visual":"photo|diagram|none","evidence":"stable|current|reputation|verification|decision","subject":"physical|person|abstract|process|data|form","effort":"quick|standard|deep","reasoning":"none|low|normal|high","answer_from":"conversation|web|both (required)","queries":["2 to 4 short web searches covering the different parts of the question"],"confidence":0.0}`;
+export const INTENT_SCHEMA = `{"intent":"answer|lookup|form|action|follow_up|clarify","topic":"three to six words","requires_external_data":true|false,"proposed":"none|web|flight|gmail|calendar|market|math|map|transit|github|cloudflare|sg_data|document|image|other","entities":{"flight_number":"","symbol":"","location":"","url":""},"visual":"photo|diagram|none","evidence":"stable|current|reputation|verification|decision","subject":"physical|person|abstract|process|data|form","effort":"quick|standard|deep","reasoning":"none|low|normal|high","answer_from":"conversation|web|both (required)","queries":["2 to 4 short web searches covering the different parts of the question"],"requirements":[{"label":"one explicit thing the user needs","query":"a precise public lookup for it"}],"confidence":0.0}`;
 
 /** 300 characters of lead-in, 400 of the actual ask at the end. */
 const excerpt = (question) => {
@@ -294,7 +294,7 @@ const excerpt = (question) => {
   return `${text.slice(0, 300)}\n…\n${text.slice(-400)}`;
 };
 
-export function intentPrompt(question, recent = "", region = "") {
+export function intentPrompt(question, recent = "", region = "", { images = 0 } = {}) {
   return [
     "Classify one user message. Do not choose a tool and do not answer it; describe what it needs.",
     `Return JSON only, in this shape: ${INTENT_SCHEMA}`,
@@ -316,6 +316,9 @@ export function intentPrompt(question, recent = "", region = "") {
     "- visual: photo only for an explicit current-turn real-photo request. A bare 'show me how…' is not one. Generate/draw/create image requests are actions, not photo searches; documents, charts, maps, flights and routes also take precedence over photographs. Reputation and verification questions never use photo.",
     "- visual: diagram only when the current message explicitly asks for a flowchart, diagram, workflow visualization or architecture. Otherwise visual none.",
     "- An attachment is material to read, not a request for another photo. Use visual none unless the current message explicitly asks for another photograph.",
+    images > 0
+      ? "- Photos are attached. For identification or troubleshooting of the pictured object, use the attachments as evidence. Do not ask for stock photographs or generic installation research. Search for a manual only if the user requests it or gives a specific model."
+      : "",
     "- The user's own Cloudflare account is cloudflare; code on GitHub is github; official Singapore statistics is sg_data; a place on a map is map; a Singapore route is transit.",
     "- A request to produce a document or a picture is action, false, document or image.",
     "- The current message decides. The conversation only fills a missing reference, such as 'what about tomorrow' after a flight.",
@@ -323,6 +326,7 @@ export function intentPrompt(question, recent = "", region = "") {
     region
       ? `- The user's selected region is ${region}. For a local question (an event, a venue, "near me", what is on this week), include that place in queries. Do not add it to a question about another country or a global topic.`
       : "",
+    "- For research with multiple requested outcomes, list up to four distinct requirements and their public lookup queries. Separate independently checkable facts even if they refer to one entity. Preserve scope, dates, location, constraints, and named entities. Use an empty list for simple lookups and requests about private data. Queries must contain only details intended for public search.",
     "- If it is genuinely unclear, intent clarify, false, none.",
     "",
     recent ? `Recent conversation:\n${recent}` : "",
@@ -367,6 +371,13 @@ export function parseIntent(raw) {
         ? [...new Set(parsed.queries.filter((entry) => typeof entry === "string" && entry.trim()))]
             .map((entry) => entry.trim().slice(0, 120))
             .slice(0, 4)
+        : [],
+      requirements: sure && Array.isArray(parsed.requirements)
+        ? parsed.requirements.slice(0, 4).filter((item) => item && typeof item === "object").flatMap(({ label, query }) =>
+            typeof label === "string" && label.trim() && typeof query === "string" && query.trim()
+              ? [{ label: label.trim().slice(0, 140), query: query.trim().slice(0, 180) }]
+              : [],
+          )
         : [],
       confidence: Number.isFinite(confidence) ? confidence : 0.5,
       source: "classifier",

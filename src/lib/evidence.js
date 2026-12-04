@@ -58,6 +58,10 @@ const claimsFor = (mode) => {
  * Priority is deliberate: a trust question with a domain is a reputation
  * question even if it also contains "latest"; a truth claim outranks a decision.
  */
+export function requestsFreshEvidence(question) {
+  return /\b(?:latest|as of (?:now|today)|still (?:true|current|available|valid|accurate|in effect|the case)|(?:has|have|did) .{0,75} (?:changed?|since)|check (?:again|for updates)|any (?:changes|updates)|what(?:'s| has) changed|what about today|how about (?:today|now))\b/i.test(String(question || ""));
+}
+
 /** A recall, summary or meeting preparation is answered from this conversation. */
 export function answersFromContext(question) {
   const text = String(question || "");
@@ -138,7 +142,9 @@ export function classifyEvidence(question, { routed = null, modelMode = "", inte
       !physical);
 
   let mode = "current";
-  if (selfContained) {
+  if ((intent?.intent === "follow_up" || intent?.intent === "clarify") && requestsFreshEvidence(text)) {
+    mode = "current";
+  } else if (selfContained) {
     mode = "stable";
   } else if (TRUST.test(text) && (entity || hasDomain || hasEmail)) {
     mode = "reputation";
@@ -318,11 +324,13 @@ export function evidenceBrief(evidence, assessment) {
       "The sources span different years. For anything that changes (structure, leadership, prices, rules) use the most recent published source, say when the change happened, and never present an older arrangement as the current one.",
     );
   }
-  if (assessment.sufficiency === "contradictory" && assessment.conflicts?.length) {
+  if (assessment.conflicts?.length) {
     lines.push(
-      `The sources disagree on ${assessment.conflicts
-        .map((conflict) => `${conflict.label} (${conflict.values.join(" vs ")})`)
-        .join("; ")}. State the disagreement; do not pick one silently.`,
+      `Candidate numerical differences: ${assessment.conflicts
+        .map(({ label, values, sourceNumbers }) => `${label} (${values.map((value, index) =>
+          sourceNumbers?.[index] > 0 ? `${value} [${sourceNumbers[index]}]` : value).join(" vs ")})`)
+        .join("; ")}.`,
+      "Mention a difference only if it affects the answer and the passages disagree on the same subject, period, definition, and unit. Then state the exact values and cite their sources. Otherwise omit it.",
     );
   }
   return lines.join(" ");

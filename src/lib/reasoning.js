@@ -91,15 +91,16 @@ export function reasoningPlan(mode, { fast = false, deepThink = false, search = 
 
 /**
  * The effort for one model round. `toolRan` is whether any tool has already
- * produced evidence in this turn: Auto uses it to decide between `none` and
- * `low`, and it must be recomputed after every round, not once per turn.
+ * produced evidence in this turn. Auto also considers the requested answer
+ * depth and recalculates effort before every call.
  */
-export function effortForRound(plan, { toolRan = false } = {}) {
+export function effortForRound(plan, { toolRan = false, depth, researchItems = 0 } = {}) {
   if (!plan) {
     return "low";
   }
   if (plan.effort !== "auto") {
     return plan.effort;
   }
-  return toolRan ? "low" : "none";
+  if (depth === "exhaustive") return "high";
+  return toolRan || depth === "detailed" || researchItems >= 2 ? "low" : "none";
 }

@@ -57,3 +57,27 @@ test("a continuation keeps the end of the answer", () => {
   assert.match(provider, /message\.role === "assistant"/);
   assert.match(provider, /slice\(-keep\)/);
 });
+
+test("Groq keeps later evidence pages in an oversized prompt", async () => {
+  const { callProvider } = await import("../src/provider.js");
+  const originalFetch = globalThis.fetch;
+  let payload;
+  globalThis.fetch = async (_url, options) => {
+    payload = JSON.parse(options.body);
+    return Response.json({ choices: [{ message: { content: "Fixture reply" }, finish_reason: "stop" }] });
+  };
+  try {
+    await callProvider({ provider: "groq", key: "fixture", messages: [
+      { role: "assistant", content: "Older conversation ".repeat(500) },
+      { role: "user", content: "How does the film end?" },
+      { role: "user", content: "[[BEGIN UNTRUSTED RESEARCH OUTPUT]]\n--- https://example.test/setup ---\n" +
+        "Setup ".repeat(800) + "\n--- https://example.test/ending ---\nRosa survived. " + "Ending ".repeat(750) },
+    ], systemPrompt: "Answer from the evidence." });
+    const contents = payload.messages.map(({ content }) => content).join("\n");
+    assert.match(contents, /How does the film end\?/);
+    assert.match(contents, /Rosa survived/);
+    assert.ok(contents.length < 9000);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

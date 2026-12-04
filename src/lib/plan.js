@@ -11,9 +11,10 @@
  * without one.
  */
 
-import { classifyEvidence, looksLikeQuestionnaire } from "./evidence.js";
+import { classifyEvidence, looksLikeQuestionnaire, requestsFreshEvidence } from "./evidence.js";
 import { briefFor } from "./brief.js";
 import { presentationRequests } from "./intent.js";
+import { requestsPhotoAnnotation } from "./vision.js";
 
 /** Every fenced language the client can turn into a structured card. */
 const STRUCTURED_CARDS = Object.freeze([
@@ -114,11 +115,8 @@ const CARD_FOR = {
   infographic: cardPolicy({ kind: "infographic", cards: ["infographic"], required: true }),
   text: cardPolicy({
     kind: "text",
-    // Text is the default prose shape, not a ban on visuals. The model may use
-    // one or several relevant photographs; the engine never forces a card.
-    allowedCards: ["place", "gallery"],
-    allowTools: ["image_search"],
     denyTools: [
+      "image_search",
       "generate_image",
       "edit_image",
       "show_map",
@@ -356,6 +354,18 @@ const stepsFor = ({ routed, presentation, question, evidence, intent, context = 
     } else if (evidenceStep.tool === "research" && evidenceStep.why === "routed") {
       evidenceStep.why = "evidence";
     }
+    if (longForm === "story" && evidenceStep.tool === "research") {
+      const subject = String(question || "")
+        .replace(/^.*?\b(?:full\s+(?:plot(?:\s+synops\w*)?|story|synops\w*)|plot\s+synops\w*|ending explained)\s*(?:of|for)?\s*/i, "")
+        .trim().slice(0, 180) || String(question || "").slice(0, 180);
+      evidenceStep.args = {
+        ...evidenceStep.args,
+        query: `${subject} full plot recap`,
+        queries: [`${subject} plot key events spoilers`, `${subject} ending explained final scene`],
+        pages: 3,
+        ...(/\b(?:film|movie)\b/i.test(question) ? { film: subject } : {}),
+      };
+    }
   }
   // The router may ask for research; the evidence layer may not. It used to
   // add a required search here whenever it judged the question checkable, which
@@ -363,6 +373,10 @@ const stepsFor = ({ routed, presentation, question, evidence, intent, context = 
   // the writer — the one model that had the thread — was allowed to look at it.
   // The requirement now travels in `plan.evidence` for the writer and the
   // verifier, and a correction runs if the answer arrives with no source.
+  if (presentation.poster) {
+    const subject = String(question || "").replace(/^.*?\b(?:full\s+(?:plot(?:\s+synops\w*)?|story|synops\w*)|plot\s+synops\w*|ending explained)\s*(?:of|for)?\s*/i, "").trim().slice(0, 160);
+    steps.push({ tool: "image_search", args: { query: `${subject || question} official film poster`, count: 4 }, why: "presentation", required: false });
+  }
   if (
     presentation.kind === "visual" &&
     !steps.some((step) => step.tool === "image_search")
@@ -430,7 +444,7 @@ const DEPTH_COVERAGE = Object.freeze({
   ],
 });
 
-const proseContract = ({ presentation, question, intent, reasoningMode = "", deepResearch = false, longForm = "", previousAnswerState = null }) => {
+const proseContract = ({ presentation, question, deepResearch = false, longForm = "", previousAnswerState = null }) => {
   const base = proseFor(presentation);
   // Flight/route prose has a hard card-led cap. Other cards (chart, photo,
   // infographic) may still accompany an explicitly comprehensive explanation.
@@ -453,29 +467,19 @@ const proseContract = ({ presentation, question, intent, reasoningMode = "", dee
     /\b(compare in depth|in depth|pros and cons|detailed guide|more details?|expand(?:ed|ing)?(?:\s+(?:on|that|this|it))?|go deeper|deep dive)\b/i.test(
       text,
     );
-  let depth = "standard";
-  if (exhaustiveAsk || deepResearch || reasoningMode === "max" || intent?.effort === "deep") {
-    depth = "exhaustive";
-  } else if (detailedAsk || reasoningMode === "high") {
-    depth = "detailed";
-  } else if (reasoningMode === "low" || intent?.effort === "quick" || (!longForm && text.length < 80)) {
-    depth = "concise";
-  }
+  const singleSentence = /(?:^|[.!?]\s*)(?:please\s+)?(?:answer|respond|reply) in one (?:short )?sentence[.!]?\s*$/i.test(text.trim());
+  const conciseAsk = singleSentence || /^(?:briefly|keep it (?:brief|short)|in (?:one sentence|a few words))\b|\b(?:short answer|answer briefly|keep (?:it|the answer) (?:brief|short))\b/i.test(text.trim());
   const expansionAsk = /\b(expand(?:ed|ing)?(?:\s+(?:on|that|this|it))?|more details?|go deeper|tell me more)\b/i.test(text);
-  const depthRank = { concise: 0, standard: 1, detailed: 2, exhaustive: 3 };
-  if (expansionAsk && depthRank[previousAnswerState?.depth] > depthRank[depth]) {
-    depth = previousAnswerState.depth;
-  }
-  const depthRequested =
-    exhaustiveAsk ||
-    detailedAsk ||
-    deepResearch ||
-    ["max", "high", "low"].includes(reasoningMode) ||
-    ["deep", "quick"].includes(intent?.effort);
-  if (longForm && depth !== "exhaustive") depth = "detailed";
+  let depth = "standard";
+  if (conciseAsk) depth = "concise";
+  else if (exhaustiveAsk || deepResearch) depth = "exhaustive";
+  else if (detailedAsk || expansionAsk || longForm) depth = "detailed";
+  if (!conciseAsk && expansionAsk && previousAnswerState?.depth === "exhaustive") depth = "exhaustive";
+  const depthRequested = conciseAsk || exhaustiveAsk || detailedAsk || expansionAsk || deepResearch;
 
   let targetWords;
-  if (longForm === "background") targetWords = depth === "exhaustive" ? DEPTH_TARGETS.exhaustive : 1400;
+  if (conciseAsk) targetWords = DEPTH_TARGETS.concise;
+  else if (longForm === "background") targetWords = depth === "exhaustive" ? DEPTH_TARGETS.exhaustive : 1400;
   else if (longForm) targetWords = depth === "exhaustive" ? DEPTH_TARGETS.exhaustive : 1800;
   else if (depthRequested || presentation.kind === "text") targetWords = DEPTH_TARGETS[depth];
   else targetWords = base.maxWords;
@@ -504,6 +508,7 @@ const proseContract = ({ presentation, question, intent, reasoningMode = "", dee
         : 0;
   return {
     depth,
+    ...(singleSentence ? { singleSentence } : {}),
     targetWords,
     minWords,
     structure,
@@ -523,6 +528,7 @@ export function buildPlan({
   routed,
   question,
   context = [],
+  images = 0,
   region = "",
   reasoningMode = "",
   deepResearch = false,
@@ -547,7 +553,8 @@ export function buildPlan({
    */
   const noToolRouted = !routed?.tool || routed.tool === "none";
   const conversational = intent?.intent === "clarify" || intent?.intent === "follow_up";
-  if (noToolRouted && conversational) {
+  const photoAnnotation = images > 0 && requestsPhotoAnnotation(question);
+  if (routed?.noTools || photoAnnotation || (noToolRouted && conversational && !requestsFreshEvidence(question))) {
     Object.assign(evidence, {
       mode: "stable",
       required: false,
@@ -559,7 +566,7 @@ export function buildPlan({
       minimumEvidence: "any",
     });
   }
-  let presentation = presentationFor({ routed, intent, question, context });
+  let presentation = photoAnnotation ? CARD_FOR.text : presentationFor({ routed, intent, question, context });
   // A trust question is an evidence question, not a picture question. Check the
   // wording as well as the evidence mode: a conversational follow-up can be
   // forced to stable evidence while still asking whether a sender is genuine.
@@ -619,6 +626,11 @@ export function buildPlan({
     !advisory &&
     /\b(backstory|background|origins?|how (?:do|does|are|is) .{0,80}connect(?:ed)?|relationship between)\b/i.test(questionText);
   const longForm = fullStory ? "story" : advisory ? "advisory" : background ? "background" : "";
+  if (longForm === "story" && presentation.kind === "text" &&
+      /\b(film|movie)\b/i.test(questionText) && !/\b(?:no|without) (?:a |the )?(?:images?|pictures?|posters?)\b/i.test(questionText)) {
+    const deny = presentation.forbiddenTools.filter((tool) => tool !== "image_search");
+    presentation = { ...presentation, poster: true, forbiddenTools: deny, tools: { allow: [], deny } };
+  }
   if (longForm === "background") {
     // Explanatory background is not a fact-check. Sources support citations,
     // but well-established mythological/historical background may be explained
@@ -633,7 +645,7 @@ export function buildPlan({
   const deniedTools = new Set([
     ...(Array.isArray(routed?.deny) ? routed.deny : []),
     ...(presentation.forbiddenTools || presentation.tools?.deny || []),
-    ...(trustQuestion ? IMAGE_TOOLS : []),
+    ...(trustQuestion && !presentation.poster ? IMAGE_TOOLS : []),
   ]);
   const allowedTools = new Set([
     ...(Array.isArray(routed?.delegate) ? routed.delegate : []),
@@ -652,6 +664,27 @@ export function buildPlan({
     deepResearch,
     longForm,
   }).filter((step) => !deniedTools.has(step.tool));
+  const publicResearch = steps.find(({ tool }) => tool === "research");
+  const privateInput = /\b(?:my|our)\s+(?:emails?|inbox|calendar|account|files?|documents?|messages?)\b/i.test(questionText);
+  const eligibleResearch = publicResearch && !privateInput && !looksLikeQuestionnaire(question) &&
+    [undefined, "none", "research", "web_search"].includes(routed?.tool);
+  const researchRequirements = eligibleResearch
+    ? (intent?.requirements || []).filter(({ label, query }) => label && query).slice(0, 4)
+    : [];
+  if (eligibleResearch && fullStory && researchRequirements.length < 2) {
+    researchRequirements.push(
+      { label: "The setup and major turning points", query: publicResearch.args.queries?.[0] || publicResearch.args.query },
+      { label: "The ending and fates of the main characters", query: publicResearch.args.queries?.[1] || publicResearch.args.query },
+    );
+  }
+  if (researchRequirements.length >= 2 && !fullStory) {
+    publicResearch.args.queries = [...new Set([
+      ...researchRequirements.map(({ query }) => query),
+      ...(publicResearch.args.queries || []),
+    ])].slice(0, 4);
+    publicResearch.args.pages = Math.max(Number(publicResearch.args.pages) || 0, publicResearch.args.queries.length);
+    publicResearch.args.prioritizePlanned = true;
+  }
   // A multi-part decision gets a sectioned brief instead of a compact answer.
   // A questionnaire is never a brief: its sections are the user's questions,
   // not an argument to build.
@@ -659,8 +692,6 @@ export function buildPlan({
   const prose = proseContract({
     presentation,
     question: questionText,
-    intent,
-    reasoningMode,
     deepResearch: deepResearch === true,
     longForm,
     previousAnswerState,
@@ -677,6 +708,7 @@ export function buildPlan({
     },
     presentation,
     evidence,
+    researchRequirements,
     brief,
     prose,
     longForm,

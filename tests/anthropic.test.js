@@ -1161,7 +1161,7 @@ test("the reasoning chip maps Auto/Low/High/Max and nothing else (20 Nov)", () =
   // The reasoning budget still carries the fields the engine reads.
   assert.match(engine, /brief: looksLikeQuestionnaire\(body\.message\) \? null : briefFor\(body\.message\)/);
   // Effort is recomputed for each round from whether a tool has run.
-  const calls = engine.match(/deps\.effortForRound\(turn\.plan, \{ toolRan: state\.toolsUsed\.length > 0 \}\)/g) || [];
+  const calls = engine.match(/deps\.effortForRound\(turn\.plan, \{ toolRan: state\.toolsUsed\.length > 0, depth: state\.plan\?\.prose\?\.depth \}\)/g) || [];
   assert.ok(calls.length >= 4, `every model call must use the per-round plan, found ${calls.length}`);
   // Auto must not think before it has looked anything up.
   assert.match(engine, /const effortForTurn = effortForRound\(plan, \{ toolRan: false \}\)/);

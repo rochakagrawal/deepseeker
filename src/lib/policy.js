@@ -7,6 +7,7 @@
  */
 import { CAPABILITIES as REGISTRY } from "./capabilities.js";
 import { answersFromContext } from "./evidence.js";
+import { requestsPhotoAnnotation } from "./vision.js";
 import {
   flightDateFor,
   flightFollowUp,
@@ -40,7 +41,17 @@ const EXPLICIT_TOOLS = [
   "image",
 ];
 
-function decideCore({ intent, question, context = [], deep = false, reasoningMode = "" } = {}) {
+// Skip the classifier only for tightly bounded, self-contained requests.
+export function directChat(question, { deep = false, reasoningMode = "", images = 0, forceSearch = false } = {}) {
+  if (deep || images || forceSearch || ["low", "high", "max"].includes(reasoningMode)) return "";
+  const text = String(question || "").trim();
+  if (/^[Ww]hat does [A-Z][A-Z0-9]{1,9} stand for\?(?:\s+[Aa]nswer in one (?:short )?sentence\.?)?$/.test(text)) return "direct_terminology";
+  if (/^(?:hi|hello|hey|thanks|thank you|many thanks)[.!]*$/i.test(text)) return "direct_greeting";
+  if (/^(?:fix (?:the )?(?:spelling|grammar)|proofread)(?: in (?:this|the following) (?:text|sentence))?:\s+\S[\s\S]{0,600}$/i.test(text)) return "direct_proofread";
+  return "";
+}
+
+function decideCore({ intent, question, context = [], deep = false, reasoningMode = "", images = 0, forceSearch = false } = {}) {
   const audit = {
     intent: intent?.intent || "answer",
     topic: intent?.topic || "",
@@ -48,6 +59,25 @@ function decideCore({ intent, question, context = [], deep = false, reasoningMod
     decision: "answer_directly",
     rejected: [],
   };
+  if (images > 0 && requestsPhotoAnnotation(question)) {
+    return {
+      routed: { tool: "none", args: {}, noTools: true, answerFrom: "conversation" },
+      audit: { ...audit, decision: "photo_annotation" },
+    };
+  }
+  const direct = directChat(question, { deep, reasoningMode, images, forceSearch });
+  if (direct) {
+    return {
+      routed: { tool: "none", args: {}, noTools: true, answerFrom: "conversation" },
+      audit: { ...audit, decision: direct },
+    };
+  }
+  if (!forceSearch && /^\s*(?:use|rely on) only (?:these|the) (?:(?:one|two|three|four|five|[0-9]+) )?(?:following |supplied |provided )?(?:notes|passages|excerpts|text)\s*[.:]/i.test(question || "")) {
+    return {
+      routed: { tool: "none", args: {}, noTools: true, answerFrom: "conversation" },
+      audit: { ...audit, decision: "supplied_evidence_only" },
+    };
+  }
   if (!intent) return none(audit, "answer_directly");
 
   const text = String(question || "");

@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>DeepSeeker</title>
+    <meta content="0.2.208" name="application-version" />
     <meta name="description" content="DeepSeeker — your conversations, on your phone." />
     <meta name="theme-color" content="#07080c" />
     <script>
@@ -1157,6 +1158,61 @@
       @media (prefers-reduced-motion: reduce) {
         *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
       }
+
+.photo-annotation {
+  margin: 0.75em 0;
+  max-width: 36rem;
+}
+
+.photo-annotation-image {
+  position: relative;
+  overflow: hidden;
+  border-radius: 0.5rem;
+}
+
+.photo-annotation-image img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.photo-annotation-image svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.photo-annotation-image path,
+.photo-annotation-image circle {
+  fill: none;
+  stroke: #25df76;
+  stroke-width: 3px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  filter: drop-shadow(0 1px 2px #111);
+}
+
+.photo-annotation-label {
+  position: absolute;
+  transform: translateX(-50%);
+  max-width: 15ch;
+  padding: 0.1rem 0.35rem;
+  border-radius: 0.25rem;
+  background: #102019;
+  color: #f3fff6;
+  font-size: 0.75rem;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.photo-annotation figcaption {
+  margin-top: 0.35em;
+  font-size: 0.85em;
+}
+
 </style>
   </head>
   <body>
@@ -3253,8 +3309,79 @@
         return mermaid;
       }
 
+      function renderPhotoAnnotations() {
+        const svgNode = (tag) => document.createElementNS("http://www.w3.org/2000/svg", tag);
+        const position = (n) => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 1;
+        for (const code of messagesEl.querySelectorAll(".msg.assistant[data-index] pre > code.language-photoannotation")) {
+          let card;
+          try { card = JSON.parse(code.textContent || ""); } catch { continue; }
+          const pre = code.parentElement;
+          if (typeof card?.image !== "string" || !/^\/media\/[a-z0-9_-]+\.(?:jpe?g|png|webp|gif|avif|heic)$/i.test(card.image) || !Array.isArray(card.marks)) {
+            pre.remove();
+            continue;
+          }
+          const marks = card.marks.slice(0, 6).filter((mark) =>
+            ["circle", "arrow", "label"].includes(mark?.kind) && position(mark.x) && position(mark.y));
+          if (!marks.length) {
+            pre.remove();
+            continue;
+          }
+          const figure = document.createElement("figure");
+          figure.className = "photo-annotation";
+          const frame = document.createElement("div");
+          frame.className = "photo-annotation-image";
+          const image = document.createElement("img");
+          image.src = card.image;
+          image.alt = "Original photo with locations marked";
+          image.loading = "lazy";
+          const overlay = svgNode("svg");
+          overlay.setAttribute("viewBox", "0 0 100 100");
+          overlay.setAttribute("preserveAspectRatio", "none");
+          overlay.setAttribute("aria-hidden", "true");
+          frame.append(image, overlay);
+          const labels = [];
+          for (const mark of marks) {
+            const x = mark.x * 100;
+            const y = mark.y * 100;
+            if (mark.kind === "circle") {
+              const circle = svgNode("circle");
+              circle.setAttribute("cx", x);
+              circle.setAttribute("cy", y);
+              circle.setAttribute("r", "2.8");
+              overlay.append(circle);
+            } else if (mark.kind === "arrow") {
+              const line = svgNode("path");
+              const side = x > 50 ? -1 : 1;
+              const above = y < 8 ? 1 : -1;
+              line.setAttribute("d", `M ${x + 8 * side} ${y + 7 * above} L ${x} ${y} M ${x + 4 * side} ${y} L ${x} ${y} L ${x + side} ${y + 4 * above}`);
+              overlay.append(line);
+            }
+            if (typeof mark.label === "string" && mark.label) {
+              const label = document.createElement("span");
+              label.className = "photo-annotation-label";
+              label.textContent = mark.label.slice(0, 64);
+              label.style.left = `${Math.max(9, Math.min(91, x))}%`;
+              label.style.top = `${Math.max(4, Math.min(94, y + 4))}%`;
+              frame.append(label);
+              labels.push(label.textContent);
+            }
+          }
+          const caption = document.createElement("figcaption");
+          caption.textContent = labels.length ? `${labels.join(" · ")} ` : "";
+          const original = document.createElement("a");
+          original.href = card.image;
+          original.target = "_blank";
+          original.rel = "noreferrer";
+          original.textContent = "Open original photo";
+          caption.append(original);
+          figure.append(frame, caption);
+          pre.replaceWith(figure);
+        }
+      }
+
       /** Replace each mermaid code block with the drawing it describes. */
       async function renderDiagrams() {
+        renderPhotoAnnotations();
         const codes = [...messagesEl.querySelectorAll("pre > code.language-mermaid")];
         if (codes.length === 0) return;
         let mermaid = null;

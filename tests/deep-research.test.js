@@ -91,3 +91,17 @@ test("the turn says it was deep, so the toggle is visible afterwards", () => {
   assert.match(pwa, /deep_research: \{ label: "Deep research", icon: "search" \}/);
   assert.match(pwa, /^\s{8}search:$/m, "the pill refers to an icon that does not exist");
 });
+
+test("the film lookup retains the Plot ending and skips unrelated article sections", async () => {
+  const { readFilmPlot } = await import("../src/mcp.js");
+  const subject = "the beast movie samuel jackson";
+  const wrong = { title: "The Beast (2023 film)", extract: "An unrelated cast.\n== Plot ==\nWrong film." };
+  const correct = { title: "The Beast (2026 film)", extract: "Samuel L. Jackson and Joel Kinnaman star.\n== Plot ==\nOscar escapes. Rosa calls from Marine One.\n== Reception ==\nA review." };
+  const found = await readFilmPlot(subject, async (url) => {
+    assert.match(url.searchParams.get("gsrsearch"), /intitle:"the beast" "samuel" "jackson"/);
+    return Response.json({ query: { pages: [wrong, correct] } });
+  });
+  assert.match(found.url, /2026_film/);
+  assert.match(found.text, /Rosa calls from Marine One/);
+  assert.doesNotMatch(found.text, /A review/);
+});

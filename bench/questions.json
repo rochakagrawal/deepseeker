@@ -1,7 +1,24 @@
 {
   "version": 1,
-  "note": "Twelve questions that represent the ways this app is used. Run them in order; each is scored on latency, depth, citations and presentation. Accuracy needs a reader, so the harness reports the answer text for that.",
+  "note": "Representative release questions. The harness checks completion and fixture-specific expectations, and records latency, citations and presentation. Human review is still needed for accuracy and usefulness.",
   "questions": [
+    {
+      "id": "quick",
+      "category": "Direct answer",
+      "prompt": "What does CPU stand for? Answer in one short sentence.",
+      "expect": {
+        "maxSeconds": 15,
+        "maxFirstSeconds": 15,
+        "minWords": 3,
+        "noTools": true,
+        "requiredContent": {
+          "CPU expansion": "central processing unit"
+        },
+        "singleSentence": true,
+        "maxWords": 20,
+        "images": false
+      }
+    },
     {
       "id": "fact",
       "category": "General knowledge",
@@ -38,6 +55,8 @@
       "prompt": "Compare Snowflake and Databricks for a bank's risk data platform. Which would you choose and why?",
       "expect": {
         "maxSeconds": 45,
+        "enforceMaxSeconds": true,
+        "minInlineCitations": 2,
         "minWords": 180,
         "sources": true
       }
@@ -72,6 +91,22 @@
         "minWords": 40,
         "sources": false,
         "images": true
+      }
+    },
+    {
+      "id": "workflow",
+      "category": "Workflow diagram",
+      "prompt": "Draw a Mermaid workflow for a purchase request. The steps are Submit request, then Manager review. From Manager review, Approved leads to Issue order, and Rejected leads to Return to requester. Use the given steps and labels. Keep surrounding prose brief.",
+      "expect": {
+        "maxSeconds": 40,
+        "card": "mermaid",
+        "images": false,
+        "requiredContent": {
+          "approval branch": "-->\\s*\\|\\s*Approved\\s*\\|[^\\n]*Issue order",
+          "rejection branch": "-->\\s*\\|\\s*Rejected\\s*\\|[^\\n]*Return to requester",
+          "submission": "Submit request",
+          "review": "Manager review"
+        }
       }
     },
     {
@@ -113,7 +148,8 @@
       "expect": {
         "maxSeconds": 30,
         "minWords": 200,
-        "sources": false
+        "sources": false,
+        "images": false
       }
     },
     {
@@ -124,6 +160,63 @@
         "maxSeconds": 360,
         "minWords": 1200,
         "sources": true
+      }
+    },
+    {
+      "id": "frozen-research",
+      "category": "Synthesis",
+      "prompt": "Use only these two supplied notes. The pilot log says Orion reduced review time from 10 days to 6 days. The safety note says Orion had two false approvals and Vega had none; Vega took 8 days. Give two labeled paragraphs in this order: Speed, then Safety. Include the 4-day improvement and contrast both tools.",
+      "expect": {
+        "maxSeconds": 30,
+        "paragraphs": 2,
+        "contentOrder": [
+          "(?:^|\\n)(?:[#* ]*)Speed",
+          "(?:^|\\n)(?:[#* ]*)Safety"
+        ],
+        "requiredContent": {
+          "time saved": "(?:4|four)[ -]day",
+          "Orion": "Orion",
+          "Vega": "Vega",
+          "false approvals": "(?:2|two) false approvals"
+        },
+        "noTools": true,
+        "images": false
+      }
+    },
+    {
+      "id": "revision",
+      "category": "Revision",
+      "seed": "Our draft invitation is: The session is on Tuesday at 3 pm in Room Cedar. Bring a notebook.",
+      "prompt": "Repeat the draft invitation with just one edit: change Tuesday to Thursday. Leave the rest verbatim.",
+      "expect": {
+        "maxSeconds": 25,
+        "requiredContent": {
+          "preserved invitation": "The session is on Thursday at 3 pm in Room Cedar\\. Bring a notebook\\."
+        },
+        "forbiddenContent": {
+          "old day": "Tuesday"
+        },
+        "noTools": true,
+        "images": false
+      }
+    },
+    {
+      "id": "correction",
+      "category": "Follow-up",
+      "seed": "For this chat, the demo is in Room Ash and begins at 11 am.",
+      "prompt": "Correction: the demo is in Room Elm. Where and when is it? Answer in one short sentence.",
+      "expect": {
+        "maxSeconds": 25,
+        "requiredContent": {
+          "correct room": "Room Elm",
+          "retained time": "11\\s*(?:a\\.?m\\.?|:00)"
+        },
+        "forbiddenContent": {
+          "old room": "Room Ash"
+        },
+        "singleSentence": true,
+        "noTools": true,
+        "images": false
       }
     }
   ]

@@ -16,7 +16,9 @@ pack is [`REVIEW.md`](REVIEW.md); the diagnostics from real turns are in
 - **DeepSeek stays the default.** Tool rounds and the default writer use the
   provider's DeepSeek model. GPT-OSS 120B on Groq is an optional per-device
   writer; it is never offered as a research model.
-- **No spend without approval.**
+- **No spend without approval.** Keep OpenCode Extra Usage off. The Worker
+  only attempts a separately billed DeepSeek fallback when
+  `ALLOW_PAID_PROVIDER_FALLBACK=true` is explicitly configured.
 
 ## What a turn does
 
@@ -45,9 +47,15 @@ Decisions are produced once and recorded:
 
 ```sh
 ./check.sh          # syntax, full test suite, source guards
-./bench/run.mjs     # twelve question benchmark against the live Worker
+node bench/run.mjs quick frozen-research revision correction # small live chat suite
+node bench/run.mjs explain place workflow # no visual, photo gallery, workflow
 ./trace.sh latest   # the newest turn's decision record, readable
 ```
+
+Compare writers by running the same named cases with and without
+`DEEPSEEKER_BENCH_WRITER` set to a configured writer ID. Each run makes real
+provider calls. The synthesis case uses fixed evidence so both writers start
+with the same facts.
 
 ## Diagnostics
 

@@ -120,3 +120,10 @@ test("an unknown or missing mode falls back to Auto, never to a bigger budget", 
     assert.equal(plan.searches, 3);
   }
 });
+
+test("Auto grants bounded effort for identified multi-part research even before evidence arrives", () => {
+  const auto = reasoningPlan("auto");
+  assert.equal(effortForRound(auto, { researchItems: 1 }), "none");
+  assert.equal(effortForRound(auto, { researchItems: 2 }), "low");
+  assert.equal(effortForRound(reasoningPlan("auto", { fast: true }), { researchItems: 4 }), "none");
+});

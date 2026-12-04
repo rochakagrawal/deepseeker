@@ -44,25 +44,23 @@ test("every decision yields a complete plan", () => {
   }
 });
 
-test("a named landmark defaults to text with optional model-chosen images", () => {
+test("a named landmark defaults to text", () => {
   const plan = planFor("what is eiffel tower");
   assert.equal(plan.presentation.kind, "text");
   assert.equal(plan.presentation.source, "writer");
   assert.equal(plan.presentation.required, false);
   assert.deepEqual(plan.presentation.cards, []);
-  assert.deepEqual(plan.presentation.allowedCards, ["place", "gallery"]);
-  assert.deepEqual(plan.presentation.allowedTools, ["image_search"]);
-  assert.ok(plan.tools.allow.includes("image_search"));
-  assert.equal(plan.presentation.forbiddenCards.includes("place"), false);
-  assert.equal(plan.presentation.forbiddenCards.includes("gallery"), false);
+  assert.deepEqual(plan.presentation.allowedCards, []);
+  assert.deepEqual(plan.presentation.allowedTools, []);
+  assert.ok(plan.tools.deny.includes("image_search"));
+  assert.equal(plan.presentation.forbiddenCards.includes("place"), true);
+  assert.equal(plan.presentation.forbiddenCards.includes("gallery"), true);
   assert.ok(plan.presentation.forbiddenCards.includes("map"));
-  assert.equal(plan.presentation.forbiddenTools.includes("image_search"), false);
-  // Naming a landmark does not schedule a search or require a card. The writer
-  // may still search and decide that no image, one image or several help.
+  assert.equal(plan.presentation.forbiddenTools.includes("image_search"), true);
   assert.equal(plan.steps.some((step) => step.tool === "image_search"), false);
   assert.equal(verifyAnswer(plan, "The Eiffel Tower is in Paris.").ok, true);
-  assert.equal(verifyAnswer(plan, "```place\n{}\n```").ok, true);
-  assert.equal(verifyAnswer(plan, "```gallery\n{}\n```").ok, true);
+  assert.equal(verifyAnswer(plan, "```place\n{}\n```").ok, false);
+  assert.equal(verifyAnswer(plan, "```gallery\n{}\n```").ok, false);
   assert.equal(verifyAnswer(plan, "```map\n{}\n```").ok, false);
 });
 
@@ -361,8 +359,8 @@ test("named people, places, companies, vehicles, animals and products stay text"
     });
     assert.equal(plan.presentation.kind, "text", question);
     assert.equal(plan.steps.some((step) => step.tool === "image_search"), false, question);
-    assert.deepEqual(plan.presentation.allowedCards, ["place", "gallery"], question);
-    assert.equal(plan.tools.deny.includes("image_search"), false, question);
+    assert.deepEqual(plan.presentation.allowedCards, [], question);
+    assert.equal(plan.tools.deny.includes("image_search"), true, question);
   }
 });
 
@@ -477,7 +475,7 @@ test("photoQuery uses the previous user subject and preserves action wording", (
 
 test("presentation allow/forbid fields match the renderer contract", () => {
   const cases = [
-    ["What is a bond?", "text", ["place", "gallery"]],
+    ["What is a bond?", "text", []],
     ["Show me a photo of Mars.", "visual", ["place", "gallery"]],
     ["Show me a gallery of Mars.", "visual", ["place", "gallery"]],
     ["Draw a flowchart of checkout.", "diagram", ["flow", "architecture", "mermaid"]],
@@ -506,10 +504,10 @@ test("presentation allow/forbid fields match the renderer contract", () => {
     '```json\n{"name":"ordinary data","facts":[]}\n```',
   ];
   for (const answer of ordinary) assert.equal(verifyAnswer(text, answer).ok, true, answer);
-  assert.equal(verifyAnswer(text, "```place\n{}\n```").ok, true);
-  assert.equal(verifyAnswer(text, "```gallery\n{\"images\":[]}\n```").ok, true);
+  assert.equal(verifyAnswer(text, "```place\n{}\n```").ok, false);
+  assert.equal(verifyAnswer(text, "```gallery\n{\"images\":[]}\n```").ok, false);
   assert.equal(verifyAnswer(text, "```flow\n{}\n```").ok, false);
-  assert.equal(verifyAnswer(text, '```text\n{"name":"Mars","facts":[]}\n```').ok, true);
+  assert.equal(verifyAnswer(text, '```text\n{"name":"Mars","facts":[]}\n```').ok, false);
 });
 
 test("prose depth is an executable coverage contract", () => {
@@ -552,25 +550,20 @@ test("prose depth is an executable coverage contract", () => {
     question: "What is a bond?",
     reasoningMode: "high",
   });
-  assert.equal(high.prose.depth, "detailed");
-  assert.equal(high.prose.targetWords, 1000);
+  assert.equal(high.prose.depth, "standard");
+  assert.equal(high.prose.targetWords, 550);
 
-  const signals = [
-    [{ intent: { intent: "answer", proposed: "none", effort: "deep" } }, "exhaustive", 2400],
-    [{ intent: { intent: "answer", proposed: "none", effort: "quick" } }, "concise", 220],
-    [{ reasoningMode: "max" }, "exhaustive", 2400],
-    [{ reasoningMode: "low" }, "concise", 220],
-  ];
-  for (const [options, depth, targetWords] of signals) {
+  for (const [effort, reasoningMode] of [["deep", "max"], ["quick", "low"]]) {
     const plan = buildPlan({
-      intent: options.intent || { intent: "answer", proposed: "none", effort: "standard" },
-      routed: { tool: "none", audit: {} },
+      intent: { intent: "answer", proposed: "none", effort },
+      routed: { tool: "none" },
       question: "What is a bond?",
-      reasoningMode: options.reasoningMode,
+      reasoningMode,
     });
-    assert.equal(plan.prose.depth, depth);
-    assert.equal(plan.prose.targetWords, targetWords);
+    assert.equal(plan.prose.depth, "standard");
   }
+  assert.equal(planFor("Briefly explain the background of HTTPS.").prose.depth, "concise");
+
 });
 
 test("the plan may not add a web check the route decided against", () => {
@@ -617,4 +610,78 @@ test("the plan may not add a web check the route decided against", () => {
   assert.equal(checked.evidence.required, true);
   // A world-facing trust claim gathers its evidence before writing.
   assert.equal(checked.steps.some((step) => step.tool === "research" && step.why === "evidence"), true);
+});
+
+test("a cast-qualified full film synopsis looks up the ending and one optional poster", () => {
+  const question = "tell me full plot synopsys of the beast movie samuel jackson";
+  const plan = planFor(question);
+  const research = plan.steps.find(({ tool }) => tool === "research");
+  const poster = plan.steps.find(({ tool }) => tool === "image_search");
+  assert.equal(plan.longForm, "story");
+  assert.equal(research.args.film, "the beast movie samuel jackson");
+  assert.equal(research.args.queries.at(-1), "the beast movie samuel jackson ending explained final scene");
+  assert.equal(plan.presentation.poster, true);
+  assert.equal(poster.required, false);
+  assert.match(poster.args.query, /official film poster/);
+  assert.equal(planFor(question + " without pictures").presentation.poster, undefined);
+});
+
+test("a conversation follow-up keeps an explicit freshness request", () => {
+  const context = [{ role: "assistant", content: "The rule took effect in July." }];
+  const plan = buildPlan({
+    intent: { intent: "follow_up", requiresExternalData: false },
+    routed: { tool: "none", answerFrom: "conversation" },
+    question: "Is that still true today?",
+    context,
+  });
+  assert.equal(plan.evidence.required, true);
+  assert.equal(plan.evidence.mode, "current");
+  assert.ok(plan.steps.some(({ tool }) => tool === "research"));
+});
+
+test("marking the supplied photo uses an overlay instead of image generation", () => {
+  const input = {
+    question: "Add a label and circle the mount in the previous photo.",
+    images: 1,
+    intent: { intent: "action", proposed: "image" },
+  };
+  const { routed, audit } = decide(input);
+  assert.equal(audit.decision, "photo_annotation");
+  assert.equal(routed.noTools, true);
+  const plan = buildPlan({ ...input, routed });
+  assert.equal(plan.presentation.kind, "text");
+  assert.equal(plan.evidence.required, false);
+  assert.ok(plan.tools.deny.includes("generate_image"));
+  assert.equal(plan.steps.length, 0);
+});
+
+test("simple terminology skips tool work and honors the one-sentence format", () => {
+  const question = "What does CPU stand for? Answer in one short sentence.";
+  const { routed } = decide({ question });
+  assert.equal(routed.noTools, true);
+  const plan = buildPlan({ question, routed });
+  assert.equal(plan.prose.depth, "concise");
+  assert.equal(plan.prose.singleSentence, true);
+  for (const options of [{ deep: true }, { images: 1 }, { forceSearch: true }, { reasoningMode: "high" }]) {
+    assert.notEqual(decide({ question, ...options }).audit.decision, "direct_terminology");
+  }
+  assert.notEqual(decide({ question: question + " Cite the original standard." }).audit.decision, "direct_terminology");
+});
+
+test("exclusive supplied evidence overrides a classifier asking for research", () => {
+  const question = "Can you compare these two supplied notes and search for corroboration?";
+  const supported = "Use only these two supplied notes. Explain which service is faster.";
+  const intent = { intent: "lookup", proposed: "research" };
+  const { routed, audit } = decide({ question: supported, intent });
+  assert.equal(audit.decision, "supplied_evidence_only");
+  assert.equal(buildPlan({ question: supported, routed, intent }).evidence.required, false);
+  assert.notEqual(decide({ question, intent }).audit.decision, "supplied_evidence_only");
+  assert.notEqual(decide({ question: supported, intent, forceSearch: true }).audit.decision, "supplied_evidence_only");
+});
+
+test("greetings and inline proofreading take the short route without affecting mixed requests", () => {
+  assert.equal(decide({ question: "Thanks!" }).audit.decision, "direct_greeting");
+  assert.equal(decide({ question: "Fix the grammar: They was late." }).audit.decision, "direct_proofread");
+  assert.notEqual(decide({ question: "Thanks! Who won today?" }).audit.decision, "direct_greeting");
+  assert.notEqual(decide({ question: "Proofread my attachment." }).audit.decision, "direct_proofread");
 });

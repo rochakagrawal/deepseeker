@@ -14,11 +14,12 @@ import { fenceValue } from './fenceValue.js'
 import { readCardJson } from './cardJson.js'
 import { cardKind } from './cardKind.js'
 import { MapBlock } from './MapBlock.js'
+import { PhotoAnnotation } from './PhotoAnnotation.js'
 
 /** Block names a model may leave as a bare paragraph by mistake. */
 const BLOCK_NAMES = new Set([
   'chart', 'callout', 'compare', 'timeline', 'gallery', 'stat', 'spec',
-  'place', 'hours', 'flow', 'mermaid', 'map', 'transit', 'infographic', 'architecture',
+  'place', 'hours', 'flow', 'mermaid', 'map', 'transit', 'infographic', 'architecture', 'photoannotation',
 ])
 import { PlaceCard } from './PlaceCard.js'
 import { TransitCard } from './TransitCard.js'
@@ -263,6 +264,9 @@ const MarkdownBlockContentOrDefinitionContent = memo(
                 This document block was not generated. Ask again and it will be produced as a file.
               </p>
             )
+          }
+          if (node.lang === 'photoannotation') {
+            return loading ? null : <PhotoAnnotation key={index} value={cardValue} />
           }
           if (node.lang === 'map') {
             return <MapBlock key={index} value={cardValue} />

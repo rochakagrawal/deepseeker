@@ -25,5 +25,6 @@ test("the verifier is gated to evidence-required trust and decision turns", () =
   assert.match(stepped, /\["reputation", "verification", "decision"\]\.includes/);
   assert.match(stepped, /state\.plan\?\.evidence\?\.required/);
   // A contradiction is shown, not silently kept.
-  assert.match(stepped, /The sources disagree on this/);
+  assert.match(stepped, /Claims to treat with caution/);
+  assert.doesNotMatch(stepped, /The sources give conflicting figures for this subject/);
 });

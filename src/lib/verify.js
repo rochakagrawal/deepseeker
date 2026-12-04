@@ -53,7 +53,7 @@ export const verificationPrompt = (answer, evidence) =>
   [
     "You are a strict claim verifier. Compare the answer's factual claims with the evidence.",
     "Check at most six claims: the ones a reader would check first.",
-    "For each claim say supported, unsupported (evidence does not establish it) or contradicted (evidence says otherwise).",
+    "For each claim say supported, unsupported (evidence does not establish it) or contradicted (the evidence explicitly gives a different fact for the same subject, period, and definition). Equivalent units and ordinary rounding are supported unless the requested precision makes the difference material. For a contradiction, state the exact difference or corrected value in the reason.",
     "Do not use outside knowledge. A figure absent from the evidence is unsupported, not false.",
     'Return JSON only: {"claims":[{"claim":"...","verdict":"supported|unsupported|contradicted","reason":"..."}]}',
     "",

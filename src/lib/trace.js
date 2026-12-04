@@ -97,6 +97,7 @@ export function traceRoute(state, turn, routed, limits) {
   };
   trace.plan = {
     presentation: plan?.presentation?.kind || "",
+    ...(turn?.photoInput || turn?.imageCount ? { photoInput: turn.photoInput || "unknown", imageCount: turn.imageCount } : {}),
     cards: plan?.presentation?.cards || [],
     required: plan?.presentation?.required === true,
     evidence: plan?.evidence || {},
@@ -166,6 +167,12 @@ export function traceOutcome(state, { status = "done", error = "" } = {}) {
     sources: (state.sources || []).length,
     readPages: Number(state.pagesRead ?? (state.evidencePages || []).length),
     verification: state.verification || null,
+    researchCoverage: state.researchCoverage || null,
+    researchReview: state.researchReview?.map(({ label, evidence }) => ({ label, source: evidence?.url || null })) || null,
+    researchRepairAttempted: Boolean(state.researchRepairAttempted),
+    researchDraftMissing: state.researchDraftMissing ?? null,
+    researchDraftRepaired: Boolean(state.researchDraftRepaired),
+    grounding: { supportedCitations: (state.citationCheck?.citations || []).filter((entry) => entry.verdict === "supported").length, checked: Boolean(state.citationCheck) },
     // The claim layer was invisible in the trace, so "was the figure checked?"
     // could not be answered. Numeric audit, the model's contradiction verdict,
     // and whether that model check even ran.

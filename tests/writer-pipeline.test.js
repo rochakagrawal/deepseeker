@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   appendEvidence,
+  driveTurn,
   evidenceForContext,
   initialState,
   packTurn,
@@ -173,8 +174,8 @@ test("the writer receives the final shape contract, never the gather-only contra
     }),
   });
   assert.match(system, /Answer depth: detailed/);
-  assert.match(system, /Cover these parts in order: options → trade-offs/);
-  assert.match(system, /prose is the default, but you decide the visuals/);
+  assert.match(system, /Develop the relevant parts: options, trade-offs/);
+  assert.match(system, /Leave out photographs and galleries/);
   assert.doesNotMatch(system, /GATHER STEP ONLY/);
   assert.doesNotMatch(system, /Do not write the final answer/);
   assert.doesNotMatch(system, /planned diagram even though this is text/);
@@ -248,48 +249,62 @@ test("writer gap rounds execute at most one research call and account for its co
   assert.ok(state.thread.some((message) => message.role === "tool" && /request budget is used/.test(message.content)));
 });
 
-test("a thin detailed answer gets one bounded deepening pass", async () => {
+test("a stepped Groq writer reserves one retry for the rate-limit window", async () => {
   const state = writerState();
-  let writerCalls = 0;
-  await runStep({
-    state,
-    io: io(),
-    deps: writerDeps({
-      streamProvider: async (options) => {
-        writerCalls += 1;
-        const text = writerCalls === 1 ? "A short opening." : "More specific reasoning, examples and trade-offs.";
-        options.onDelta?.(text);
-        return { text, model: "deepseek-v4.1-flash", provider: "opencode-go", usage: {}, finishReason: "stop", toolCalls: [] };
-      },
-    }),
-  });
-  assert.equal(writerCalls, 2);
-  assert.match(state.answerText, /A short opening/);
-  assert.match(state.answerText, /More specific reasoning, examples and trade-offs/);
+  state.turn.writerProvider = "groq";
+  state.turn.writerModel = "openai/gpt-oss-120b";
+  let attempts;
+  const result = await driveTurn({ state, io: io(), maxSteps: 1, deps: writerDeps({
+    streamProvider: async ({ maxAttempts }) => {
+      attempts = maxAttempts;
+      return { text: "The complete answer.", finishReason: "stop", usage: {} };
+    },
+  }) });
+  assert.equal(result.failed, undefined);
+  assert.equal(attempts, 2);
+  assert.equal(state.phase, "finish");
 });
 
-test("a failed deepening stream cannot leave a partial bubble that differs from storage", async () => {
+test("a complete short answer does not trigger a second writer call simply for length", async () => {
   const state = writerState();
-  let writerCalls = 0;
-  await runStep({
-    state,
-    io: io(),
-    deps: writerDeps({
-      streamProvider: async (options) => {
-        writerCalls += 1;
-        if (writerCalls === 1) {
-          options.onDelta?.("A short opening.");
-          return { text: "A short opening.", model: "deepseek-v4.1-flash", provider: "opencode-go", usage: {}, finishReason: "stop", toolCalls: [] };
-        }
-        options.onDelta?.("PARTIAL THAT MUST NOT COMMIT");
-        throw new Error("stream failed");
-      },
-    }),
-  });
-  assert.equal(writerCalls, 2);
-  assert.doesNotMatch(state.answerText, /PARTIAL THAT MUST NOT COMMIT/);
-  assert.doesNotMatch(state.streamedText, /PARTIAL THAT MUST NOT COMMIT/);
-  assert.match(state.answerText, /A short opening/);
+  let calls = 0;
+  await runStep({ state, io: io(), deps: writerDeps({
+    streamProvider: async () => {
+      calls += 1;
+      return { text: "Both options work. SQLite is easier to deploy.", finishReason: "stop", usage: {} };
+    },
+  }) });
+  assert.equal(calls, 1);
+  assert.match(state.answerText, /SQLite is easier to deploy/);
+});
+
+test("final citation cleanup reconciles the streamed answer with the stored answer", async () => {
+  const state = writerState();
+  let displayed = "";
+  const draft = "The widget can run offline [1].";
+  await runStep({ state, io: { ...io(), send(event) {
+    if (event.type === "reset") displayed = "";
+    if (event.type === "delta") displayed += event.text;
+  } }, deps: writerDeps({
+    streamProvider: async ({ onDelta }) => {
+      onDelta(draft);
+      return { text: draft, finishReason: "stop", usage: {} };
+    },
+  }) });
+  assert.doesNotMatch(state.answerText, /\[1\]/);
+  assert.equal(displayed, state.answerText);
+});
+
+test("weak required evidence goes to gather even when a page was read", async () => {
+  const state = writerState({ phase: "gather", gatherStartedAt: Date.now(), preSearched: true,
+    sources: ["https://example.test"], evidencePages: [{ url: "https://example.test" }],
+    evidenceAssessment: { sufficiency: "weak" } });
+  state.plan.evidence = { mode: "decision", required: true };
+  let calls = 0;
+  await runStep({ state, io: io(), deps: writerDeps({
+    callProvider: async () => { calls += 1; return { text: "", toolCalls: [], usage: {} }; },
+  }) });
+  assert.equal(calls, 1);
 });
 
 test("a source-less checkable answer is rewritten after research instead of silently keeping the draft", async () => {
@@ -383,8 +398,8 @@ test("current-person photos rank the matching official portrait above a predeces
   assert.match(roleOnly[0].title, /press conference/);
 });
 
-test("a text plan keeps the writer's chosen images and strips unrelated cards", () => {
-  const plan = { presentation: { kind: "text", allowedCards: ["place", "gallery"] } };
+test("a text plan strips unrequested image cards and preserves ordinary code", () => {
+  const plan = { presentation: { kind: "text", allowedCards: [] } };
   const answer = [
     "A useful answer.",
     "",
@@ -403,10 +418,10 @@ test("a text plan keeps the writer's chosen images and strips unrelated cards", 
     "```javascript\nconsole.log('ok')\n```",
   ].join("\n");
   const cleaned = sanitizePresentation(answer, plan);
-  assert.match(cleaned, /```place/);
-  assert.match(cleaned, /```text/);
-  assert.match(cleaned, /```plaintext/);
-  assert.match(cleaned, /```\n\{/);
+  assert.doesNotMatch(cleaned, /```place/);
+  assert.doesNotMatch(cleaned, /```text/);
+  assert.doesNotMatch(cleaned, /```plaintext/);
+  assert.doesNotMatch(cleaned, /```\n\{/);
   assert.doesNotMatch(cleaned, /```flow/);
   assert.match(cleaned, /```json/);
   assert.match(cleaned, /```javascript/);
@@ -519,7 +534,7 @@ test("routed research runs in a separate step from classification", async () => 
   assert.equal(executions, 1);
 });
 
-test("native search supplies image candidates but never appends a card itself", async () => {
+test("native search fetches image candidates only for an explicit visual plan", async () => {
   const base = writerState().turn;
   const textPlan = writerState().plan;
   const nativeIO = io();
@@ -554,8 +569,8 @@ test("native search supplies image candidates but never appends a card itself", 
     }),
   });
   assert.equal(textState.phase, "gather");
-  assert.equal(textImages, 1);
-  assert.equal(textState.imageCandidates.length, 1);
+  assert.equal(textImages, 0);
+  assert.equal(textState.imageCandidates.length, 0);
   assert.equal(textState.photoBlocks.length, 0);
 
   const photoPlan = {
@@ -767,4 +782,262 @@ test("packTurn carries attachment count and durable context, not image bytes", (
   assert.equal(packed.resolved, undefined);
   assert.doesNotMatch(JSON.stringify(packed), /base64,AAAA/);
   assert.equal(packed.questionContent[0].image_url.url, "/media/test.png");
+});
+
+test("only a supported citation occurrence survives, even when the source repeats", async () => {
+  const state = writerState({ sources: ["https://example.test/spec"],
+    evidenceText: "https://example.test/spec\n\nThe widget works offline." });
+  const draft = "The widget works offline 【1】. It syncs over Bluetooth [1].";
+  await runStep({ state, io: io(), deps: writerDeps({
+    streamProvider: async () => ({ text: draft, finishReason: "stop", usage: {} }),
+    verifyCitationsWithModel: async () => ({ citations: [
+      { index: 0, verdict: "supported" }, { index: 1, verdict: "unsupported" },
+    ] }),
+  }) });
+  assert.match(state.answerText, /offline \[\[1\]\]/);
+  assert.doesNotMatch(state.answerText, /Bluetooth \[/);
+});
+
+test("an exhausted writer continuation keeps the answer with a partial status", async () => {
+  const state = writerState();
+  let calls = 0;
+  await runStep({ state, io: io(), deps: writerDeps({
+    streamProvider: async () => {
+      if (calls++ > 0) throw new Error("rate limit");
+      return { text: "The first part of the answer.", finishReason: "length", usage: {} };
+    },
+  }) });
+  assert.equal(state.incomplete, true);
+  assert.match(state.answerText, /The first part of the answer/);
+  assert.match(state.answerText, /This answer is incomplete/);
+});
+
+test("a film synopsis renders one retrieved poster and discards stray writer images", async () => {
+  const state = writerState({ imageCandidates: [
+    { title: "Film trailer screenshot", image: "https://example.test/trailer.jpg" },
+    { title: "The Beast official poster", image: "https://example.test/poster.jpg" },
+    { title: "The Beast teaser poster", image: "https://example.test/teaser.jpg" },
+  ] });
+  state.plan.presentation.poster = true;
+  await runStep({ state, io: io(), deps: writerDeps({
+    streamProvider: async () => ({ text: "The story begins.\n\n![random](https://example.test/random.jpg)", finishReason: "stop", usage: {} }),
+  }) });
+  assert.equal([...state.answerText.matchAll(/!\[/g)].length, 1);
+  assert.match(state.answerText, /poster\.jpg/);
+});
+
+test("coverage metadata conserves previously read topics across retries", () => {
+  const state = writerState();
+  appendEvidence(state, 'Research: film\nResearch coverage: [{"topic":"ending","read":false}]\nSearch results:');
+  appendEvidence(state, 'Research: film ending\nResearch coverage: [{"topic":"ending","read":true}]\nSearch results:');
+  appendEvidence(state, 'Research: film\nResearch coverage: [{"topic":"ending","read":false}]\nSearch results:');
+  assert.equal(state.researchCoverage.ending, true);
+});
+
+test("multi-part research repairs an evidence gap and checks the draft before showing any prose", async () => {
+  const requirements = [
+    { label: "License", query: "FixtureDB open source license" },
+    { label: "Managed tier limits", query: "FixtureDB managed tier limit" },
+  ];
+  const license = "The open-source server is licensed under Apache 2.0.";
+  const limits = "The managed free tier supports 100 concurrent connections.";
+  let state = writerState();
+  state.turn.writerProvider = "groq";
+  state.turn.writerModel = "openai/gpt-oss-120b";
+  state.plan = { ...state.plan, researchRequirements: requirements, steps: [{ tool: "research" }],
+    evidence: { mode: "current", required: true } };
+  const source = "https://example.test/license";
+  const limitSource = "https://example.test/limits";
+  const urlPacket = (url, text) => `--- ${url} ---\n${text}`;
+  state.sources = [source];
+  appendEvidence(state, urlPacket(source, license));
+  const phases = [];
+  const displayed = [];
+  let reviewCalls = 0;
+  const deps = writerDeps({
+    toolCost: () => 6,
+    executeTool: async (_env, tool, args) => {
+      phases.push("lookup");
+      assert.equal(tool, "research");
+      assert.deepEqual(args, { query: requirements[1].query, focus: requirements[1].label, pages: 1, targeted: true });
+      return urlPacket(limitSource, limits);
+    },
+    callProvider: async ({ provider, systemPrompt }) => {
+      if (systemPrompt.includes("Check whether the supplied passages")) {
+        assert.equal(provider, "opencode-go");
+        phases.push("evidence check");
+        reviewCalls++;
+        return { text: JSON.stringify({ items: [
+          { index: 0, page: 1, quote: license },
+          { index: 1, page: reviewCalls > 1 ? 2 : 1, quote: limits },
+        ] }) };
+      }
+      if (systemPrompt.includes("Check whether this draft")) {
+        assert.equal(provider, "opencode-go");
+        phases.push("draft check");
+        assert.equal(displayed.length, 0);
+        return { text: '{"missing":[1]}' };
+      }
+      assert.equal(provider, "groq");
+      phases.push("writer repair");
+      return { text: `${license} ${limits}` };
+    },
+    streamProvider: async ({ provider, onDelta }) => {
+      assert.equal(provider, "groq");
+      phases.push("writer draft");
+      onDelta(license);
+      return { text: license, finishReason: "stop", provider: "groq", usage: {} };
+    },
+  });
+  const testIO = { ...io(), send: (event) => { if (event.type === "delta") displayed.push(event.text); } };
+  for (let i = 0; i < 5 && state.phase === "write"; i++) {
+    await runStep({ state, io: testIO, deps });
+    state = JSON.parse(JSON.stringify(state));
+  }
+  assert.deepEqual(phases, ["evidence check", "lookup", "evidence check", "writer draft", "draft check", "writer repair"]);
+  assert.equal(state.researchReview[1].evidence.url, limitSource);
+  assert.match(state.answerText, /100 concurrent/);
+  assert.deepEqual(displayed, [state.answerText]);
+});
+
+test("an audited turn cannot launch another search with web disabled", async () => {
+  const state = writerState();
+  state.turn.groups.web = false;
+  state.plan = { ...state.plan,
+    researchRequirements: [{ label: "License", query: "FixtureDB license" }, { label: "Limits", query: "FixtureDB limits" }],
+    steps: [{ tool: "research" }], evidence: { mode: "current", required: true } };
+  let externalCalls = 0;
+  await runStep({ state, io: io(), deps: writerDeps({
+    executeTool: async () => { externalCalls++; },
+    callProvider: async () => { externalCalls++; },
+  }) });
+  assert.equal(externalCalls, 0);
+  assert.equal(state.phase, "finish");
+});
+
+test("a direct page appended after research remains independently attributable", () => {
+  const state = writerState();
+  appendEvidence(state, "Research: first\n\n--- https://example.test/one ---\nFirst page.");
+  appendEvidence(state, "https://example.test/two\n\nThe second page.");
+  assert.deepEqual(researchPages(state.evidenceText), [
+    { url: "https://example.test/one", text: "First page." },
+    { url: "https://example.test/two", text: "The second page." },
+  ]);
+});
+
+test("photo troubleshooting tells the writer to ask for a useful view before irreversible instructions", async () => {
+  const state = writerState();
+  state.turn.imageCount = 1;
+  state.turn.question.content = "Where do the screws go on this mounting bracket?";
+  await runStep({ state, io: io(), deps: writerDeps({
+    streamProvider: async ({ systemPrompt }) => {
+      assert.match(systemPrompt, /attached photos as the primary evidence/);
+      assert.match(systemPrompt, /single most useful close-up or angle/);
+      assert.match(systemPrompt, /Do not tell the user where to drill/);
+      return { text: "Could you show the detached plate head-on?", usage: {}, finishReason: "stop" };
+    },
+  }) });
+  assert.match(state.answerText, /detached plate head-on/);
+});
+
+test("photo handoff considers both the research model and a separate writer", async () => {
+  const { canPassPhotos, photoFallback } = await import("../src/lib/vision.js");
+  const models = {
+    capable: new Set(["vision"]),
+    provider: "opencode-go",
+    modelForTurn: "vision",
+    researchModel: "vision",
+    writerProvider: "opencode-go",
+    writerModel: "vision",
+  };
+  assert.equal(canPassPhotos(models), true);
+  assert.equal(canPassPhotos({ ...models, researchModel: "text" }), false);
+  assert.equal(canPassPhotos({ ...models, writerProvider: "groq" }), false);
+  assert.equal(canPassPhotos({ ...models, writerModel: "text" }), false);
+  assert.equal(canPassPhotos({ ...models, capable: null }), false);
+  const wrap = (name, observation) => `[${name}] ${observation}`;
+  assert.match(photoFallback("Where do I drill?", "", wrap), /could not be inspected/);
+  assert.match(photoFallback("Where do I drill?", "Visible seam, hole purpose uncertain.", wrap),
+    /\[image observations\] Visible seam, hole purpose uncertain/);
+});
+
+test("a visual writer's marks are resolved against the original photo before display", async () => {
+  const state = writerState();
+  state.turn.imageCount = 2;
+  state.turn.photoInput = "pixels";
+  state.turn.question.images = ["/media/bell.png", "/media/detached-plate.png"];
+  const draft = 'The two mounting holes are circled below.\n\n```photoannotation\n' +
+    JSON.stringify({ photo: 2, image: "https://unknown.test/mismatched-photo.png", marks: [
+      { kind: "circle", x: 0.42, y: 0.28, label: "Upper mounting hole" },
+      { kind: "circle", x: 0.57, y: 0.72, label: "Lower mounting hole" },
+      { kind: "arrow", x: 4, y: 0.6, label: "Invalid position" },
+    ] }) + '\n```';
+  const displayed = [];
+  await runStep({ state, io: { ...io(), send(event) {
+    if (event.type === "delta") displayed.push(event.text);
+  } }, deps: writerDeps({
+    streamProvider: async ({ systemPrompt, onDelta }) => {
+      assert.match(systemPrompt, /Only mark points you can locate confidently in the pixels/);
+      onDelta(draft);
+      return { text: draft, finishReason: "stop", usage: {} };
+    },
+  }) });
+  assert.match(state.answerText, /"image":"\/media\/detached-plate\.png"/);
+  assert.match(state.answerText, /Upper mounting hole/);
+  assert.match(state.answerText, /Lower mounting hole/);
+  assert.doesNotMatch(state.answerText, /unknown\.test|Invalid position|"photo":2/);
+  assert.deepEqual(displayed, [state.answerText]);
+});
+
+test("a text-only writer or unfinished draft cannot produce a photo overlay", async () => {
+  const { finalizePhotoAnnotation } = await import("../src/lib/vision.js");
+  const valid = 'Try a closer view.\n\n```photoannotation\n{"photo":1,"marks":[{"kind":"circle","x":0.5,"y":0.5}]}\n```';
+  assert.doesNotMatch(finalizePhotoAnnotation(valid), /photoannotation/);
+  assert.doesNotMatch(finalizePhotoAnnotation(valid, ["https://example.test/photo.jpg"]), /photoannotation/);
+  assert.doesNotMatch(finalizePhotoAnnotation(valid.slice(0, -3), ["/media/plate.png"]), /photoannotation/);
+});
+
+test("an explicit photo follow-up reuses only the latest uploaded photos in the chat", async () => {
+  const { photosForTurn } = await import("../src/lib/vision.js");
+  const older = "/media/older.jpg";
+  const latest = ["/media/first.png", "/media/second.png"];
+  const history = [{ role: "user", images: [older] }, { role: "user", images: latest },
+    { role: "assistant", images: ["/media/generated.png"] }];
+  assert.deepEqual(photosForTurn("Circle the holes in the previous photo.", [], history), latest);
+  assert.deepEqual(photosForTurn("Which way should it face?", [], history), []);
+  assert.deepEqual(photosForTurn("Circle the holes in the previous photo.", ["/media/new.png"], history), ["/media/new.png"]);
+});
+
+test("a follow-up can annotate a prior photo without listing it as a new upload", async () => {
+  const state = writerState();
+  state.turn.photoInput = "pixels";
+  state.turn.imageCount = 1;
+  state.turn.photoReferences = ["/media/earlier-plate.png"];
+  await runStep({ state, io: io(), deps: writerDeps({
+    streamProvider: async ({ systemPrompt }) => {
+      assert.match(systemPrompt, /photoannotation/);
+      return { text: 'The clip is marked.\n\n```photoannotation\n{"photo":1,"marks":[{"kind":"arrow","x":0.5,"y":0.5}]}\n```',
+        finishReason: "stop", usage: {} };
+    },
+  }) });
+  assert.match(state.answerText, /"image":"\/media\/earlier-plate.png"/);
+  assert.equal(state.turn.question.images, undefined);
+});
+
+test("planned multi-part research sends partial pre-run evidence to coverage review without a generic gather round", async () => {
+  const state = writerState({
+    phase: "gather", gatherStage: "model", round: 0, subrequests: 0,
+    gatherStartedAt: Date.now(), preSearched: true,
+    sources: ["https://example.test/reference"],
+    evidencePages: [{ url: "https://example.test/reference", text: "First item only." }],
+    evidenceAssessment: { sufficiency: "partial" },
+  });
+  state.plan.evidence.required = true;
+  state.plan.steps = [{ tool: "research" }];
+  state.plan.researchRequirements = [{ label: "First item" }, { label: "Second item" }];
+  await runStep({
+    state, io: io(),
+    deps: writerDeps({ callProvider: async () => assert.fail("unexpected generic gather call") }),
+  });
+  assert.equal(state.phase, "write");
 });

@@ -946,7 +946,7 @@ export function translateEvent(event, state, requestId) {
           }
         }
       }
-      const delta = { type: "message_delta", delta: { stop_reason: "end_turn" } };
+      const delta = { type: "message_delta", delta: { stop_reason: event.incomplete ? "max_tokens" : "end_turn" } };
       if (state.title) delta.delta.title = state.title;
       push(delta);
       // No message_stop yet: the engine names the chat after done (a model

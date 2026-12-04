@@ -104,36 +104,35 @@ export function checkClaims(answer, evidenceText) {
 }
 
 /**
- * Two pieces of evidence giving different numbers for the same label.
- *
- * Conservative: it needs the same short label and two distinct values in the
- * retrieved text. It is a signal for the writer to qualify, not a verdict.
+ * Candidate disagreements between separately read pages. Compare only
+ * explicitly labelled figures with matching scope and units. The caller
+ * still needs to decide whether a candidate matters to the answer.
  */
 export function findContradictions(...texts) {
-  const byLabel = new Map();
-  for (const text of texts) {
-    for (const claim of extractNumericClaims(text)) {
-      const key = claim.label.split(/\s+/).slice(-2).join(" ");
-      if (!key) continue;
-      const set = byLabel.get(key) || new Set();
-      set.add(claim.value);
-      byLabel.set(key, set);
+  const groups = new Map();
+  const labelled = /^([a-z][a-z0-9 &'()./-]{2,79}):[ \t]*([$€£]?-?\d[\d,]*(?:\.\d+)?(?:[ \t]*(?:%|percent|million|billion|trillion|metres?|meters?|km|kg|feet|ft|m))?)[ \t]*\.?$/gim;
+  for (const [source, text] of texts.entries()) {
+    for (const [, rawLabel, raw] of String(text || "").matchAll(labelled)) {
+      const label = rawLabel.trim().toLowerCase().replace(/\s+/g, " ");
+      const amount = normaliseNumber(raw);
+      if (!amount || (amount.value >= 1900 && amount.value <= 2100 && !amount.unit && !/[$€£]/.test(raw))) continue;
+      const currency = raw.match(/^[$€£]/)?.[0];
+      const unit = currency || amount.unit.replace(/^(?:metres?|meters?)$/, "m").replace(/^feet$/, "ft");
+      const key = JSON.stringify([label, unit]);
+      const figures = groups.get(key) || [];
+      figures.push({ label, source, raw, value: amount.value });
+      groups.set(key, figures);
     }
   }
+
   const conflicts = [];
-  for (const [label, values] of byLabel) {
-    const all = [...values];
-    // A year and a figure share a label ("revenue for 2024"); compare like with
-    // like, so the year does not look like a disagreement about revenue.
-    const figures = all.filter((value) => !(value >= 1900 && value <= 2100));
-    const shown = figures.length > 1 ? figures : all;
-    if (shown.length <= 1) continue;
-    // Unrelated figures sharing a generic label ("year", "revenue") are not a
-    // contradiction: require the same order of magnitude.
-    const largest = Math.max(...shown.map(Math.abs));
-    const smallest = Math.min(...shown.map(Math.abs));
-    if (smallest > 0 && largest / smallest > 10) continue;
-    conflicts.push({ label, values: shown.slice(0, 4) });
+  for (const figures of groups.values()) {
+    const low = figures.reduce((a, b) => a.value <= b.value ? a : b);
+    const high = figures.reduce((a, b) => a.value >= b.value ? a : b);
+    if (low.source === high.source) continue;
+    if (high.value - low.value <= Math.max(Math.abs(low.value), Math.abs(high.value)) * 0.005) continue;
+    conflicts.push({ label: low.label, values: [low.raw, high.raw], sourceIndexes: [low.source, high.source] });
+    if (conflicts.length >= 5) break;
   }
-  return conflicts.slice(0, 5);
+  return conflicts;
 }
