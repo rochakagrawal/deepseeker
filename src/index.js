@@ -2598,6 +2598,72 @@ async function classifyWithDirect(env, prompt) {
   }
 }
 
+/**
+ * A second planning pass on the model the user chose for research.
+ *
+ * The classifier has a four-second budget and a small free model; it is good at
+ * the shape of the answer and weak at naming the sources. This pass keeps the
+ * classifier's verdict and rewrites only its queries, with the region and the
+ * deliverable in front of a stronger model. It is skipped when no research
+ * model is set, and a failure leaves the classifier's plan untouched.
+ */
+async function planQueries(env, question, intent, region, model) {
+  const key = String(env?.OPENCODE_API_KEY || "").trim();
+  if (!key || !model) return null;
+  const system = [
+    "You are the second-stage research planner. A fast classifier has already read the question and proposed a first pass of queries; its list is often several phrasings of one search.",
+    "Return JSON only.",
+    'Shape: {"queries":["..."],"sources":["..."]}.',
+    "Rewrite the plan as four queries. Each must target a different source or angle; never rephrase a query or the classifier's wording.",
+    "Name the actual places the answer lives: the marketplace, the retailer, the brand's own site, the bank or issuer, the regulator, the review site.",
+    "For prices, promos, vouchers or availability, name the marketplace, the retailer and a bank or deal source separately.",
+    "Prefer primary sources over aggregators. Carry the region into a local question. Keep every query under 18 words.",
+    "In sources, list the source classes you covered, one or two words each.",
+  ].join("\n");
+  try {
+    const response = await fetch("https://opencode.ai/inference/go/openai/v1/chat/completions", {
+      method: "POST",
+      headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        model,
+        messages: [
+          { role: "system", content: system },
+          {
+            role: "user",
+            content: JSON.stringify({
+              question: String(question || "").slice(0, 1200),
+              region: String(region || ""),
+              intent: intent?.intent || "",
+              evidence: intent?.evidence || "",
+              requirements: (intent?.requirements || []).map((item) => item?.label).filter(Boolean),
+              firstPass: (intent?.queries || []).slice(0, 4),
+            }),
+          },
+        ],
+        temperature: 0.2,
+        max_tokens: 500,
+        stream: false,
+      }),
+      signal: AbortSignal.timeout(9000),
+    });
+    if (!response.ok) return null;
+    const data = await response.json().catch(() => null);
+    const raw = String(data?.choices?.[0]?.message?.content || "");
+    const match = /\{[\s\S]*\}/.exec(raw);
+    if (!match) return null;
+    const parsed = JSON.parse(match[0]);
+    const queries = Array.isArray(parsed?.queries)
+      ? parsed.queries
+          .filter((query) => typeof query === "string" && query.trim())
+          .map((query) => query.trim().slice(0, 180))
+          .slice(0, 4)
+      : [];
+    return queries.length >= 2 ? queries : null;
+  } catch {
+    return null;
+  }
+}
+
 async function routeQuestion(env, question, context = [], options = {}) {
   if (!question) return null;
   // The whole recent thread, not a 300-character slice per message. The
@@ -2662,7 +2728,7 @@ async function routeQuestion(env, question, context = [], options = {}) {
     deepResearch: options.deep === true,
     previousAnswerState: options.previousAnswerState || null,
   });
-  return { ...routed, model, audit, plan };
+  return { ...routed, model, audit, plan, intent };
 }
 
 /** Shape and evidence still matter when no router/tool round is allowed. */
@@ -2843,6 +2909,7 @@ export const STEP_DEPS = {
   deriveTitle,
   toolInstructions,
   routeQuestion,
+  planQueries,
   planWithoutRouting,
   planWithAvailableTools,
   saveTrace: recordTrace,
@@ -4418,7 +4485,7 @@ export default {
     // Why the turn did what it did: routing, budget, plan, every tool call,
     // every query, every page. `latest` is the newest finished turn.
     if (url.pathname.startsWith("/v1/debug/trace/") && request.method === "GET") {
-      if (!who.admin) return json({ error: "owner only" }, 403);
+      if (!who || (!who.admin && !who.owner)) return json({ error: "sign in to read traces" }, 403);
       try {
         await ensureTraceLog(env);
         const id = decodeURIComponent(url.pathname.slice("/v1/debug/trace/".length)).trim();
@@ -4442,7 +4509,7 @@ export default {
     }
 
     if (url.pathname === "/v1/debug/traces" && request.method === "GET") {
-      if (!who.admin) return json({ error: "owner only" }, 403);
+      if (!who || (!who.admin && !who.owner)) return json({ error: "sign in to read traces" }, 403);
       try {
         await ensureTraceLog(env);
         const limit = Math.min(Math.max(1, Number(url.searchParams.get("limit")) || 20), 50);

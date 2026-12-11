@@ -184,6 +184,7 @@ export function initialState({ body, owner, requestId, stepUnit = STEP_UNIT.roun
     gatherStage: "model",
     gatherStartedAt: 0,
     routed: null,
+    planPending: false,
     plan: null,
     photoStarted: false,
     verificationStarted: false,
@@ -1106,6 +1107,7 @@ async function routeStep(state, io, deps) {
       reasoningMode: turn.reasoningMode || "",
       previousAnswerState: turn.previousAnswerState || null,
       region: turn.region || "",
+      researchModel: turn.researchModel && turn.researchModel !== turn.modelForTurn ? turn.researchModel : "",
     });
     state.subrequests += 1;
   }
@@ -1132,6 +1134,15 @@ async function routeStep(state, io, deps) {
   }
   state.stageMs.route += Date.now() - routeStartedAt;
   state.routed = routed;
+  if (routed?.intent) {
+    pushEvent(state.trace, {
+      kind: "classifier",
+      model: routed.model || "",
+      intent: routed.intent.intent || "",
+      evidence: routed.intent.evidence || "",
+      queries: (routed.intent.queries || []).slice(0, 4),
+    });
+  }
   // Native search and tools-off turns still need an answer-shape/evidence
   // contract. They simply do not ask the router to choose an execution tool.
   state.plan =
@@ -1363,6 +1374,15 @@ async function routeStep(state, io, deps) {
     }
   }
 
+  // The planning pass runs once, in its own alarm, before the first gather
+  // round. Only a turn that will actually research gets one.
+  state.planPending = Boolean(
+    turn.useTools &&
+      !turn.nativeSearch &&
+      (state.plan?.steps || []).some(
+        (entry) => entry.tool === "research" && Array.isArray(entry.args?.queries) && entry.args.queries.length > 0,
+      ),
+  );
   state.phase = state.pendingRoutedTool ? "route_tool" : "gather";
   return {};
 }
@@ -1613,6 +1633,52 @@ async function runRoutedTool(state, io, deps, routed) {
 /** One gather step: the model round, one tool call, or the round's settle. */
 async function gatherStep(state, io, deps) {
   const turn = state.turn;
+  // The second planning pass gets its own invocation: one network call, inside
+  // the per-alarm ceiling. It rewrites the research queries with the model the
+  // user chose, before any search runs.
+  if (state.planPending) {
+    state.planPending = false;
+    const step = (state.plan?.steps || []).find(
+      (entry) => entry.tool === "research" && Array.isArray(entry.args?.queries),
+    );
+    if (step && typeof deps.planQueries === "function") {
+      // A follow-up is not a subject. "What about BOC DEAL?" carries the phone
+      // only in the conversation, so the planner gets the last exchange as
+      // context; without it it searched the two words and found nothing.
+      const contextLine = (turn.context || [])
+        .filter((message) => message && (message.role === "user" || message.role === "assistant"))
+        .slice(-2)
+        .map((message) => `${message.role}: ${String(message.content || "").replace(/\s+/g, " ").slice(0, 280)}`)
+        .join("\n");
+      const planQuestion = contextLine
+        ? `Conversation so far:\n${contextLine}\n\nNew question: ${turn.question.content}`
+        : turn.question.content;
+      const planned = await deps.planQueries(
+        io.env,
+        planQuestion,
+        {
+          intent: state.plan?.intent || "",
+          evidence: state.plan?.evidence?.mode || "",
+          requirements: state.plan?.requirements || [],
+          queries: step.args.queries,
+        },
+        turn.region || "",
+        turn.researchModel || turn.modelForTurn || "",
+      );
+      if (planned) {
+        step.args.queries = planned;
+        step.args.pages = Math.max(Number(step.args.pages) || 0, planned.length);
+        step.args.prioritizePlanned = true;
+        pushEvent(state.trace, {
+          kind: "plan",
+          source: "planner",
+          model: turn.researchModel || turn.modelForTurn || "",
+          queries: planned,
+        });
+      }
+    }
+    return {};
+  }
   // Direct mode with the globe on searches inside the writer; nothing to gather.
   if (!turn.useTools || turn.nativeSearch) {
     state.phase = "write";

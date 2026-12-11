@@ -12,6 +12,10 @@
  *
  * Results go to bench/results-<timestamp>.json and a markdown table is printed,
  * so two runs can be compared line by line.
+ *
+ * DEEPSEEKER_BENCH_WRITER / DEEPSEEKER_BENCH_RESEARCH pin the writer and the
+ * research (tool-round) model for the run, e.g. both set to
+ * muse-ember-1.1-free to assess that model across the whole turn.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -63,6 +67,7 @@ async function ask(question) {
       message: question.prompt,
       provider: "opencode-go",
       writerModel: process.env.DEEPSEEKER_BENCH_WRITER || undefined,
+      researchModel: process.env.DEEPSEEKER_BENCH_RESEARCH || undefined,
       id: question.conversationId,
       tools: { web: true, code: true, image: true, gmail: false, calendar: false },
     }),
@@ -172,7 +177,7 @@ for (const question of questions) {
 
 const stamp = new Date().toISOString().replace(/[:.]/g, "-");
 const out = join(here, `results-${stamp}.json`);
-writeFileSync(out, JSON.stringify({ at: new Date().toISOString(), writer: process.env.DEEPSEEKER_BENCH_WRITER || "default", rows }, null, 2));
+writeFileSync(out, JSON.stringify({ at: new Date().toISOString(), writer: process.env.DEEPSEEKER_BENCH_WRITER || "default", research: process.env.DEEPSEEKER_BENCH_RESEARCH || "default", rows }, null, 2));
 
 const pad = (value, width) => String(value).padEnd(width);
 console.log("\n| case | category | s | words | src | cards | score |");

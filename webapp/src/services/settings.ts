@@ -59,6 +59,7 @@ export const WRITER_MODELS: Array<{ id: string; label: string; note: string }> =
   { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5', note: '$0.10 / $0.50 · vision' },
   { id: 'glm-5.3-flash', label: 'GLM 5.3 Flash', note: '$0.15 / $0.50 · vision' },
   { id: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro', note: '$0.66 / $1.98 · text only' },
+  { id: 'muse-ember-1.1-free', label: 'Muse Ember 1.1 Free', note: 'Free on Go · vision' },
   { id: 'openai/gpt-oss-120b', label: 'GPT-OSS 120B', note: 'Groq free · long-form, rate-limited' },
 ]
 export const isDeepThink = (mode: ReasoningMode) => mode === 'high' || mode === 'max'

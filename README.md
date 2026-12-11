@@ -11,8 +11,12 @@ pack is [`REVIEW.md`](REVIEW.md); the diagnostics from real turns are in
 
 - **Cloudflare free plan**: ~3 MiB gzip bundle, per request CPU limits, D1 and
   Durable Object daily write quotas.
-- **No paid data providers.** Search runs on free indexes (Exa / Tavily keys
-  where present, DuckDuckGo as the keyless fallback).
+- **No paid data providers, with one capped exception.** Search runs on free
+  indexes (Exa / Tavily keys where present, DuckDuckGo as the keyless fallback).
+  News searches may use the metered Webz.io index when `WEBZ_API_KEY` is set:
+  it stops calling once the month's spend reaches `WEBZ_MONTHLY_CAP_USD`
+  ($5), caches an identical query for a day, and falls back to the free
+  engines on any error or empty balance. `WEBZ_ENABLED=0` removes the lane.
 - **DeepSeek stays the default.** Tool rounds and the default writer use the
   provider's DeepSeek model. GPT-OSS 120B on Groq is an optional per-device
   writer; it is never offered as a research model.

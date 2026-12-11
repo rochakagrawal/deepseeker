@@ -6,6 +6,8 @@
  * never for a request that was itself invalid or for a client that left.
  */
 
+import { effortForModel } from "./lib/models.js";
+
 const GO_BASE = "https://opencode.ai/inference/go/openai/v1";
 const DEEPSEEK_BASE = "https://api.deepseek.com/v1";
 const GROQ_BASE = "https://api.groq.com/openai/v1";
@@ -191,7 +193,7 @@ async function callProviderOnce({ provider, model, messages, systemPrompt, key, 
       ? { max_tokens: Math.max(512, Math.min(65536, 8000 - groq.inputTokens - 600)) }
       : {}),
     ...(provider !== "groq" && reasoningEffort && reasoningEffort !== "default"
-      ? { reasoning_effort: reasoningEffort }
+      ? { reasoning_effort: effortForModel(chosenModel, reasoningEffort) }
       : {}),
     ...(Array.isArray(tools) && tools.length > 0 ? { tools, tool_choice: toolChoice || "auto" } : {}),
   };
@@ -636,7 +638,7 @@ async function streamProviderOnce({
       ? { max_tokens: Math.max(512, Math.min(65536, 8000 - groq.inputTokens - 500)) }
       : {}),
     ...(provider !== "groq" && reasoningEffort && reasoningEffort !== "default"
-      ? { reasoning_effort: reasoningEffort }
+      ? { reasoning_effort: effortForModel(chosenModel, reasoningEffort) }
       : {}),
     // A tool round streams too, so the preamble is visible while the model
     // decides, and an answer produced in that round arrives word by word

@@ -236,7 +236,7 @@ const WEB_TOOL = {
   function: {
     name: "web_search",
     description:
-      "Search the live web through Brave. Use it whenever the answer depends on current information: news, prices, releases, scores, dates after your training data, or anything the user calls 'latest', 'today' or 'right now'.",
+      "Search the live web through the configured index. Use it whenever the answer depends on current information: news, prices, releases, scores, dates after your training data, or anything the user calls 'latest', 'today' or 'right now'. Set news=true for dated news coverage; that lane prefers a source-rated news index.",
     parameters: {
       type: "object",
       properties: {
@@ -1360,6 +1360,151 @@ export function alternateSearchEngine(env, primary) {
     if (typeof key === "string" && key.trim()) return name;
   }
   return "";
+}
+
+/**
+ * Webz.io news search.
+ *
+ * Webz is the news lane, not a general web index: it returns dated article
+ * chunks with a trust rating and a domain rank. It is metered in dollars, so it
+ * runs only when a news search is asked for, under a monthly cap, and behind a
+ * one-day cache. The default ranking is not trustworthy on its own — it
+ * surfaces aggregators and flagged fake news — so the request always filters to
+ * trusted news and drops the long tail of low-ranked domains.
+ */
+const WEBZ_DEFAULT_MONTHLY_CAP = 5;
+const WEBZ_DEFAULT_MAX_DOMAIN_RANK = 200000;
+const WEBZ_DEFAULT_MIN_SCORE = 6;
+
+/** News wording, including the phrases a real news question uses. "Latest"
+ * alone is excluded because it is also a product query. */
+export function looksLikeNewsQuery(text) {
+  return /\b(news|headlines?|breaking|this week|this morning|yesterday|last night|today's)\b/i.test(
+    String(text || ""),
+  );
+}
+
+/** The billing month, as the ledger and the provider both count it. */
+export function webzPeriod(now = Date.now()) {
+  const date = new Date(now);
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+/** When the current billing month ends, so a capped isolate can stop asking. */
+function webzMonthEnd(now = Date.now()) {
+  const date = new Date(now);
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
+}
+
+/** Set when this isolate learned the month is spent; no need to re-read D1. */
+let webzCappedUntil = 0;
+
+/** The provider rejects more than 750 characters or 100 words. */
+export function webzQuery(text) {
+  const words = String(text || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 100)
+    .join(" ");
+  return words.slice(0, 750);
+}
+
+/** Filters that turn Webz's default ranking into usable evidence. */
+export function webzFilters(spec, now = Date.now()) {
+  const days = { day: 1, week: 7, month: 30, year: 365 }[String(spec?.freshness || "")] || 7;
+  return {
+    trust_category: ["trusted_news"],
+    domain_rank_lte: Number(spec?.maxDomainRank) || WEBZ_DEFAULT_MAX_DOMAIN_RANK,
+    published_from: new Date(now - days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+  };
+}
+
+/** The ledger lives in D1 so the cap survives isolates and deploys. */
+let webzSchemaReady = false;
+async function ensureWebzSchema(env) {
+  if (webzSchemaReady) return;
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS provider_spend (
+       provider TEXT NOT NULL,
+       period TEXT NOT NULL,
+       usd REAL NOT NULL DEFAULT 0,
+       calls INTEGER NOT NULL DEFAULT 0,
+       updated_at INTEGER NOT NULL DEFAULT 0,
+       PRIMARY KEY (provider, period)
+     )`,
+  ).run();
+  webzSchemaReady = true;
+}
+
+/** Dollars already spent this month, or null when there is no ledger. */
+export async function webzSpentThisMonth(env, now = Date.now()) {
+  if (!env?.DB) return null;
+  try {
+    await ensureWebzSchema(env);
+    const row = await env.DB.prepare(
+      "SELECT usd, calls FROM provider_spend WHERE provider = 'webz' AND period = ?",
+    )
+      .bind(webzPeriod(now))
+      .first();
+    return { usd: Number(row?.usd) || 0, calls: Number(row?.calls) || 0 };
+  } catch {
+    return null;
+  }
+}
+
+/** Add one charge to the month. A failed ledger write must not fail the search. */
+export async function recordWebzSpend(env, usd, now = Date.now()) {
+  if (!env?.DB) return;
+  try {
+    await ensureWebzSchema(env);
+    await env.DB.prepare(
+      `INSERT INTO provider_spend (provider, period, usd, calls, updated_at)
+       VALUES ('webz', ?, ?, 1, ?)
+       ON CONFLICT(provider, period) DO UPDATE SET
+         usd = usd + excluded.usd,
+         calls = calls + 1,
+         updated_at = excluded.updated_at`,
+    )
+      .bind(webzPeriod(now), Math.max(0, Number(usd) || 0), Date.now())
+      .run();
+  } catch {
+    // The cap is a guard, not a billing system; a lost row must not block an answer.
+  }
+}
+
+/**
+ * Webz's results in the packet shape the writer already reads. The publish date
+ * goes in because "this week" claims need one, and the trust rating stays so a
+ * later reader can see why a source was allowed through.
+ */
+export function formatWebzResults(data) {
+  const results = Array.isArray(data?.results) ? data.results : [];
+  return results
+    .slice(0, 10)
+    .map((item, index) => {
+      const article = item?.article || {};
+      const metadata = item?.metadata || {};
+      const text = String(item?.chunk?.text || article.summary || "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 900);
+      const url = String(article.url || "").trim();
+      if (!url || !text) return "";
+      let host = "";
+      try {
+        host = new URL(url).hostname.replace(/^www\./, "");
+      } catch {
+        host = "";
+      }
+      const published = String(article.published_at || "").slice(0, 10);
+      const stamp = [published, metadata.trust_category, metadata.country]
+        .filter(Boolean)
+        .join(" · ");
+      return `${index + 1}. ${String(article.title || host).trim()}${host ? ` (${host})` : ""}\n${url}\n${stamp ? `${stamp} — ` : ""}${text}`;
+    })
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 /** Round-robin allocation: every sub-question gets its first page before any
@@ -4082,6 +4227,92 @@ async function runTavily(env, { query, news, freshness, count }) {
  * Serper is a third free allowance (2,500 queries), used when both Brave and
  * Tavily are out. It speaks Google's index, so it also covers local results.
  */
+/**
+ * Webz.io News Search. Cost is real money, so this checks the monthly ledger
+ * before spending, caches the response for a day, and records the charge the
+ * API reports. Any failure throws, and the caller falls through to the free
+ * engines — a paid lane must never be able to block an answer.
+ */
+async function runWebz(env, spec) {
+  const key = typeof env?.WEBZ_API_KEY === "string" ? env.WEBZ_API_KEY.trim() : "";
+  if (!key) throw new Error("No Webz key is set on the Worker.");
+  if (env?.WEBZ_ENABLED === "0" || env?.WEBZ_ENABLED === "false") throw new Error("Webz is switched off.");
+  const cap = Number(env?.WEBZ_MONTHLY_CAP_USD) || WEBZ_DEFAULT_MONTHLY_CAP;
+  const spent = await webzSpentThisMonth(env);
+  if (spent && spent.usd >= cap) {
+    webzCappedUntil = webzMonthEnd();
+    throw new Error(`Webz monthly cap reached ($${spent.usd.toFixed(3)} of $${cap}).`);
+  }
+
+  const body = {
+    query: webzQuery(spec.query),
+    k: Math.min(Math.max(Number(spec.count) || 6, 4), 10),
+    score_gte: Number(env?.WEBZ_MIN_SCORE) || WEBZ_DEFAULT_MIN_SCORE,
+    filters: webzFilters(spec),
+  };
+  if (!body.query) throw new Error("A search query is required.");
+
+  // One day per identical query: news does not change between two turns, and a
+  // cache hit costs nothing.
+  const cacheUrl = `https://webz.cache.invalid/search/${encodeURIComponent(JSON.stringify(body))}`;
+  let data = null;
+  let cached = false;
+  try {
+    const hit = await caches.default.match(cacheUrl);
+    if (hit) {
+      data = await hit.json();
+      cached = Boolean(data);
+    }
+  } catch {
+    // Cache API absent (tests, other runtimes): search as usual.
+  }
+
+  if (!data) {
+    const response = await fetch("https://api.webz.io/api/news/context", {
+      method: "POST",
+      headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (response.status === 402) {
+      webzCappedUntil = webzMonthEnd();
+      throw new Error("Webz balance is empty.");
+    }
+    if (response.status === 429) throw new Error("Webz rate limit reached.");
+    if (!response.ok) throw new Error(`Webz returned ${response.status}.`);
+    data = await response.json().catch(() => null);
+    if (!data) throw new Error("Webz returned an unreadable response.");
+    try {
+      await caches.default.put(
+        cacheUrl,
+        new Response(JSON.stringify(data), {
+          headers: { "content-type": "application/json", "cache-control": "max-age=86400" },
+        }),
+      );
+    } catch {
+      // A cache that cannot be written only costs money, never correctness.
+    }
+  }
+
+  const formatted = formatWebzResults(data);
+  if (!formatted) throw new Error("Webz returned no usable results.");
+  if (!cached) {
+    const reported = Number(data?.cost);
+    const usd = Number.isFinite(reported) && reported > 0 ? reported : (data?.results?.length || 0) * 0.0007;
+    await recordWebzSpend(env, usd);
+    console.log(
+      JSON.stringify({
+        event: "webz.search",
+        results: data?.results?.length || 0,
+        usd,
+        spent: ((spent?.usd || 0) + usd).toFixed(4),
+        cap,
+      }),
+    );
+  }
+  return formatted;
+}
+
 async function runSerper(env, spec) {
   const key = typeof env?.SERPER_API_KEY === "string" ? env.SERPER_API_KEY.trim() : "";
   if (!key) throw new Error("No Serper key is set on the Worker.");
@@ -4196,6 +4427,13 @@ async function attemptSearch(env, spec, provider, timeoutMs = 6000) {
       return { formatted: "", error: error instanceof Error ? error.message : String(error) };
     }
   }
+  if (provider === "webz") {
+    try {
+      return { formatted: await runWebz(env, spec), error: "" };
+    } catch (error) {
+      return { formatted: "", error: error instanceof Error ? error.message : String(error) };
+    }
+  }
   if (provider === "serper") {
     try {
       return { formatted: await runSerper(env, spec), error: "" };
@@ -4225,7 +4463,7 @@ async function attemptSearch(env, spec, provider, timeoutMs = 6000) {
 // A provider that just said "quota exceeded" is skipped for a while instead of
 // being asked again on every search, so the other one's free allowance is used
 // first. Six hours, because free quotas reset monthly and rate limits hourly.
-const searchCooldown = { brave: 0, tavily: 0, serper: 0, parallel: 0, firecrawl: 0, exa: 0, alterlab: 0, "exa-mcp": 0, duckduckgo: 0 };
+const searchCooldown = { webz: 0, brave: 0, tavily: 0, serper: 0, parallel: 0, firecrawl: 0, exa: 0, alterlab: 0, "exa-mcp": 0, duckduckgo: 0 };
 const SEARCH_COOLDOWN_MS = 6 * 60 * 60 * 1000;
 
 /**
@@ -4360,20 +4598,35 @@ async function runShowMap(env, args) {
 }
 
 async function runWebSearch(env, args, provider, trace) {
-  const news = args?.news === true;
-  const freshness = String(args?.freshness || "");
   const query = String(args?.query || "").trim().slice(0, 300);
+  // The model normally marks a news search itself. If it does not, the wording
+  // still decides: "news"/"headlines"/"breaking" is the lane the paid index
+  // exists for, and an explicit news=false is respected.
+  const news = args?.news === true || (args?.news !== false && looksLikeNewsQuery(query));
+  const freshness = String(args?.freshness || "");
   if (!query) throw new Error("A search query is required.");
   const objective = String(args?.objective || "").trim().slice(0, 300);
   const spec = { query, news, freshness, count: args?.count, objective };
   // Exa is the default when its key is set: it returns page text AND images,
   // which is what the answer needs for a place or a product. The others stay
   // in the chain as fallbacks.
-  const first = ["tavily", "serper", "alterlab", "parallel", "firecrawl", "exa", "exa-mcp", "duckduckgo"].includes(provider)
+  // News is the one lane where a paid index earns its price: dated chunks with
+  // a trust rating. It goes first only for a news search, only when the key is
+  // set and the switch is on; the free engines remain behind it as fallbacks.
+  const webzReady =
+    news &&
+    typeof env?.WEBZ_API_KEY === "string" &&
+    env.WEBZ_API_KEY.trim() !== "" &&
+    env?.WEBZ_ENABLED !== "0" &&
+    env?.WEBZ_ENABLED !== "false" &&
+    Date.now() >= webzCappedUntil;
+  const first = ["webz", "tavily", "serper", "alterlab", "parallel", "firecrawl", "exa", "exa-mcp", "duckduckgo"].includes(provider)
     ? provider
-    : typeof env?.EXA_API_KEY === "string"
-      ? "exa"
-      : "brave";
+    : webzReady
+      ? "webz"
+      : typeof env?.EXA_API_KEY === "string"
+        ? "exa"
+        : "brave";
   // Five providers, cheapest and best first. The last two are the free
   // fallbacks for the day Brave and Tavily run out; each is used only when its
   // key is set, so an unconfigured one costs nothing.
@@ -4382,6 +4635,7 @@ async function runWebSearch(env, args, provider, trace) {
   const keyless = new Set(["exa-mcp", "duckduckgo"]);
   const order = [
     first,
+    "webz",
     "brave",
     "tavily",
     "serper",
@@ -4397,7 +4651,8 @@ async function runWebSearch(env, args, provider, trace) {
       (keyless.has(name) || name !== "serper" || typeof env?.SERPER_API_KEY === "string") &&
       (name !== "parallel" || typeof env?.PARALLEL_API_KEY === "string") &&
       (name !== "firecrawl" || typeof env?.FIRECRAWL_API_KEY === "string") &&
-      (name !== "exa" || typeof env?.EXA_API_KEY === "string"),
+      (name !== "exa" || typeof env?.EXA_API_KEY === "string") &&
+      (name !== "webz" || webzReady),
   );
   // Four attempts per query keep four queries, six four-tier page reads, the
   // query-expansion call and the gather model inside the 42-subrequest ceiling.

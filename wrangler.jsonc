@@ -34,6 +34,11 @@
     // Workers Free allows. Switch to "paid" after upgrading: 900 subrequests,
     // 10 minutes, 200 tool calls and 80 model rounds per turn.
     "PLAN": "free",
+    // The Webz.io news lane is metered in dollars. $5 is the free account's
+    // monthly refresh, so the ledger in D1 refuses the next call once the month
+    // reaches it. Set WEBZ_ENABLED=0 to take the lane out without a code change.
+    "WEBZ_MONTHLY_CAP_USD": "5",
+    "WEBZ_ENABLED": "1",
     // Links in answers must be absolute; the model otherwise invents a host.
     "PUBLIC_BASE_URL": "https://deepseeker-sync.rochak10.workers.dev"
   },

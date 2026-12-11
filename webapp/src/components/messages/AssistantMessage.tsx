@@ -23,6 +23,7 @@ import { ReadAloudButton } from './ReadAloudButton.js'
 import { CopyButton } from './CopyButton.js'
 import { useRef } from 'react'
 import { ReplyArea } from './ReplyArea.js'
+import { TracePanel } from './TracePanel.js'
 import { useReplyView } from './useReplyView.js'
 import {
   BranchSwitcher,
@@ -277,6 +278,7 @@ export const AssistantMessage = memo(function AssistantMessage({
           ) : null}
         </div>
       )}
+      {streaming ? null : <TracePanel messageId={message.id} />}
     </div>
   )
 })
