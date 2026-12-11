@@ -56,7 +56,7 @@ const describe = (event: TraceEvent): string => {
  * What each stage produced, under the answer. The data is the turn's own trace,
  * fetched only when the disclosure is opened.
  */
-export const TracePanel = ({ messageId }: { messageId: string }) => {
+export const TracePanel = ({ messageId, requestId }: { messageId: string; requestId?: string }) => {
   const [trace, setTrace] = useState<Trace | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -66,7 +66,10 @@ export const TracePanel = ({ messageId }: { messageId: string }) => {
     setLoading(true)
     try {
       const apiKey = useSettings.getState().apiKey
-      const response = await fetch(`/v1/debug/trace/${encodeURIComponent(messageId)}`, {
+      // Traces are keyed by the turn's request id, not by this client's
+      // message id — the two are different random ids for local messages.
+      const traceId = requestId || messageId
+      const response = await fetch(`/v1/debug/trace/${encodeURIComponent(traceId)}`, {
         headers: apiKey ? { authorization: `Bearer ${apiKey}` } : undefined,
         cache: 'no-store',
       })

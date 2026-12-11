@@ -414,6 +414,32 @@ export function collectCitationEntries(text, evidenceText, sources) {
   return entries;
 }
 
+const REVISION_META_LEAK =
+  /\b(?:supplied|provided|given)\s+(?:revision|evidence|excerpt|checklist|material)\b|\brevision\s+(?:excerpt|evidence|checklist)\b/i;
+
+/**
+ * Whether a repair rewrite may replace the draft it was asked to revise.
+ *
+ * Measured live (Muse Ember, researched turn): the checker flagged one
+ * review item, the revision answered "I cannot verify … from the supplied
+ * revision excerpt", dropped every citation marker and replaced a sourced
+ * draft with a hedged one. A repair that talks about its own inputs, loses
+ * all of the draft's citations, or shrinks to under half its length has not
+ * repaired anything — the grounded draft (and its caveat) stays.
+ */
+export function revisionIsUsable(original, revised) {
+  const next = String(revised || "").trim();
+  if (!next) return false;
+  if (REVISION_META_LEAK.test(next)) return false;
+  const prev = String(original || "");
+  const markers = (text) => (String(text || "").match(/\[{1,2}\d{1,2}\]{1,2}/g) || []).length;
+  if (markers(prev) > 0 && markers(next) === 0) return false;
+  const words = (text) => String(text || "").trim().split(/\s+/).filter(Boolean).length;
+  const before = words(prev);
+  if (before >= 40 && words(next) < before / 2) return false;
+  return true;
+}
+
 /**
  * A card is structured data, not prose: a marker inside it is printed raw.
  * Citation beacons belong in sentences, so they are removed from card JSON,
@@ -3257,7 +3283,11 @@ async function writeStep(state, io, deps) {
           instruction: "Revise this answer once. Address each omitted item using the supplied excerpt and cite its source. If an item has no support, state that specific uncertainty. Preserve the useful parts and present one complete answer.",
           evidence: deps.wrapUntrusted("omitted items and evidence", JSON.stringify(checklist)),
         });
-        if (revised) {
+        if (revised && !revisionIsUsable(answer.text, revised)) {
+          // The rewrite talks about its inputs, lost the draft's citations or
+          // shrank away: keep the grounded draft rather than the repair.
+          pushEvent(state.trace, { kind: "note", note: "revision rejected as degraded; kept the grounded draft" });
+        } else if (revised) {
           answer.text = revised;
           state.researchDraftRepaired = true;
         } else {
@@ -3620,6 +3650,10 @@ async function finishStep(state, io, deps) {
     messages: [
       ...state.storedThread,
       {
+        // The turn's request id: the key the trace log is stored under.
+        // Clients that import this history use it to fetch the trace — their
+        // own message ids are local inventions and never match a turn.
+        id: state.requestId,
         role: "assistant",
         content: state.answerText,
         timestamp: Date.now(),

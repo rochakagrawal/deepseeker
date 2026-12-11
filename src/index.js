@@ -46,7 +46,7 @@ import { ACTION_TOOLS, TOOLKIT } from "./lib/capabilities.js";
 import { assessEvidence, evidenceBrief, looksLikeQuestionnaire } from "./lib/evidence.js";
 import { checkClaims, findContradictions } from "./lib/claims.js";
 import { parseVerification, verificationPrompt, verifyClaimsWithModel, verifyCitationsWithModel } from "./lib/verify.js";
-import { traceText } from "./lib/trace.js";
+import { parseImportedMessageId, pickTraceForMessage, traceText } from "./lib/trace.js";
 import { BLOCK_GUIDE } from "./lib/blocks.js";
 import { GEMINI_WRITERS, GROQ_WRITER_ID } from "./lib/models.js";
 import { planEviction } from "./storage.js";
@@ -1854,6 +1854,8 @@ async function chat(request, env, owner = "") {
   answer.text = collapseRepeatedAnswer(answer.text);
   answer.text = `${answer.text}${evidenceNote(failed)}${toolsNote(toolsUsed)}${dataNote(toolsUsed)}`;
   const assistantTurn = {
+    // The turn's request id, so imported history can fetch its trace by turn.
+    id: requestId,
     role: "assistant",
     content: answer.text,
     timestamp: Date.now(),
@@ -4495,8 +4497,34 @@ export default {
                 "SELECT json FROM trace_log ORDER BY created_at DESC LIMIT 1",
               ).first()
             : await env.DB.prepare("SELECT json FROM trace_log WHERE turn_id = ?").bind(id).first();
-        if (!row?.json) return json({ error: "no trace for that turn" }, 404);
-        const trace = JSON.parse(row.json);
+        let trace = row?.json ? JSON.parse(row.json) : null;
+        if (!trace) {
+          // Imported history invents message ids (`conversation:index`); the
+          // trace is keyed by turn. Recover it from the conversation's own
+          // traces, matched by order and timestamp (lib/trace.js).
+          const parsed = parseImportedMessageId(id);
+          if (parsed) {
+            const conversation = await loadConversation(env, parsed.conversationId, who.ownerId || "");
+            const rows = conversation
+              ? await env.DB.prepare(
+                  "SELECT json FROM trace_log WHERE conversation_id = ? ORDER BY created_at ASC LIMIT 200",
+                )
+                  .bind(parsed.conversationId)
+                  .all()
+              : null;
+            const traces = (rows?.results || [])
+              .map((entry) => {
+                try {
+                  return JSON.parse(entry.json);
+                } catch {
+                  return null;
+                }
+              })
+              .filter(Boolean);
+            trace = pickTraceForMessage(traces, conversation?.messages || [], parsed.index);
+          }
+        }
+        if (!trace) return json({ error: "no trace for that turn" }, 404);
         if (url.searchParams.get("format") === "text") {
           return new Response(traceText(trace), {
             headers: { "content-type": "text/plain; charset=utf-8", ...CORS },

@@ -22,6 +22,10 @@ import type { AssistantMessage, FileAttachment, Message, Session, UserMessage } 
 
 type D1Message = {
   role?: string
+  // Stored assistant messages carry the turn's request id as `id` (older rows
+  // may only match through the `${conversation}:${index}` fallback).
+  id?: unknown
+  requestId?: unknown
   content?: unknown
   display?: unknown
   timestamp?: number
@@ -93,6 +97,8 @@ export const toLocalSession = (conversation: D1Conversation): Session | null => 
       }
       const assistant: AssistantMessage = {
         id: `${id}:${index}`,
+        // The trace log is keyed by this, not by the local id above.
+        requestId: asString(row.requestId) || asString(row.id) || undefined,
         role: 'assistant',
         createdAt,
         model: null,

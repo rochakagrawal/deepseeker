@@ -278,7 +278,7 @@ export const AssistantMessage = memo(function AssistantMessage({
           ) : null}
         </div>
       )}
-      {streaming ? null : <TracePanel messageId={message.id} />}
+      {streaming ? null : <TracePanel messageId={message.id} requestId={message.requestId} />}
     </div>
   )
 })

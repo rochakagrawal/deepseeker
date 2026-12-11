@@ -30,12 +30,14 @@ const withoutTokens = (row) => {
   // calls ran) are turn metadata. The frozen engine had no equivalent, and this
   // change deliberately moves a research call from the engine to the writer, so
   // the same evidence can come from a different named tool. Text, message
-  // content and model calls stay inside the comparison.
+  // content and model calls stay inside the comparison. `id` is the same kind
+  // of metadata: the turn's request id, stored so imported history can fetch
+  // its trace (the frozen rows predate it).
   let cleaned = messages;
   if (typeof messages === "string") {
     try {
       cleaned = JSON.stringify(
-        JSON.parse(messages).map(({ evidence, tools, answerState, ...message }) => ({
+        JSON.parse(messages).map(({ id, evidence, tools, answerState, ...message }) => ({
           ...message,
           ...(typeof message.content === "string"
             ? { content: normalizeSources(message.content) }

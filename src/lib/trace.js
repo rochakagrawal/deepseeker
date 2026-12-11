@@ -193,6 +193,55 @@ export function traceOutcome(state, { status = "done", error = "" } = {}) {
   return trace;
 }
 
+/**
+ * History imported from the server carries client-invented message ids of the
+ * form `${conversationId}:${index}` (see dsSync in the web app), while traces
+ * are keyed by the turn's request id. Those strings never meet, which is why
+ * the Components panel 404'd for every imported message. For ids in that
+ * legacy shape, the trace is recovered from the conversation's own traces:
+ * the n-th assistant message belongs to the n-th trace, cross-checked against
+ * the message timestamp so a capped or failed turn cannot silently hand the
+ * neighbour's trace to the wrong answer.
+ */
+export function parseImportedMessageId(id) {
+  const text = String(id || "");
+  const at = text.lastIndexOf(":");
+  if (at <= 0) return null;
+  const index = Number(text.slice(at + 1));
+  if (!Number.isInteger(index) || index < 0) return null;
+  return { conversationId: text.slice(0, at), index };
+}
+
+export function pickTraceForMessage(tracesAsc, messages, index) {
+  const list = Array.isArray(messages) ? messages : [];
+  const message = list[index];
+  if (!message || message.role !== "assistant") return null;
+  const rows = (Array.isArray(tracesAsc) ? tracesAsc : []).filter((trace) => trace && typeof trace === "object");
+  if (!rows.length) return null;
+  const ordinal = list.slice(0, index + 1).filter((entry) => entry?.role === "assistant").length - 1;
+  const endedAt = (trace) => Number(trace?.outcome?.endedAt || trace?.at || trace?.startedAt) || 0;
+  const at = Number(message.timestamp) || 0;
+  const inWindow = (trace) => {
+    if (!at) return true;
+    const ended = endedAt(trace);
+    return ended > 0 && ended >= at - 60_000 && ended <= at + 600_000;
+  };
+  const byOrdinal = rows[ordinal];
+  if (byOrdinal && inWindow(byOrdinal)) return byOrdinal;
+  if (!at) return byOrdinal || null;
+  let best = null;
+  let bestGap = Infinity;
+  for (const trace of rows) {
+    if (!inWindow(trace)) continue;
+    const gap = Math.abs(endedAt(trace) - at);
+    if (gap < bestGap) {
+      best = trace;
+      bestGap = gap;
+    }
+  }
+  return best;
+}
+
 const ms = (value) => {
   const number = Number(value) || 0;
   return number >= 1000 ? `${(number / 1000).toFixed(1)}s` : `${Math.round(number)}ms`;
