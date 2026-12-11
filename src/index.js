@@ -1682,6 +1682,18 @@ async function prepareTurn(request, env, owner = "") {
   // OpenCode agent — no classifier route, no planner pass, no engine
   // pre-run research and no coverage/draft checks. Fast mode keeps its own
   // stricter meaning and is excluded.
+  //
+  // Native search is not part of this: Meta's own API offers a built-in
+  // web_search tool for Muse Ember (Responses/Messages only), but probed
+  // live against this gateway on 2026-12-11 it is silently ignored —
+  // Responses returns 200 with no web_search_call and the model reports no
+  // live internet, Messages returns 200 with no server_tool_use, and Chat
+  // Completions rejects the tool with 400. Image generation is likewise a
+  // separate model (Muse Image), not this chat model (text output only).
+  // So the DeepSeeker tools offered in the writer loop are the supplements:
+  // search/read_url/research for the web, image_search/generate_image for
+  // pictures, and the specific APIs (Gmail, calendar, Python, flight,
+  // transit, market, documents, memory) the model cannot reach any other way.
   const directAgent =
     provider === "opencode-go" &&
     writerProvider === "opencode-go" &&

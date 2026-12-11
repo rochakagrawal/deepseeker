@@ -98,6 +98,18 @@ test("the Go gateway call carries the Muse Ember id and effort through", async (
   }
 });
 
+test("built-in web search stays off: the Go gateway ignores it (probed live)", () => {
+  const index = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
+  // Probed 2026-12-11 against the deployed gateway: Responses + web_search
+  // returned 200 with no web_search_call ("no live internet"), Messages
+  // returned 200 with no server_tool_use, Chat Completions returned 400.
+  // The probe endpoint itself is removed; the finding is recorded here and
+  // at the directAgent definition so it is not re-probed by mistake.
+  assert.doesNotMatch(index, /\/v1\/debug\/muse-probe/);
+  assert.match(index, /silently ignored/);
+  assert.match(index, /web_search_call/);
+});
+
 test("the benchmark can pin Muse Ember as writer, researcher, or both", () => {
   const bench = readFileSync(new URL("../bench/run.mjs", import.meta.url), "utf8");
   assert.match(bench, /writerModel: process\.env\.DEEPSEEKER_BENCH_WRITER/);
