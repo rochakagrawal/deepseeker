@@ -10,7 +10,7 @@ import {
   runStep,
   sanitizePresentation,
 } from "../src/stepped.js";
-import { planWithAvailableTools, verifyAnswer } from "../src/lib/plan.js";
+import { STRUCTURED_CARDS, planWithAvailableTools, verifyAnswer } from "../src/lib/plan.js";
 import { rankImageResults } from "../src/mcp.js";
 
 const streamFilter = () => ({
@@ -426,6 +426,76 @@ test("direct agent mode lets the writer loop through tool rounds up to budget", 
   assert.equal(tools, 3);
   assert.equal(streams, 4);
   assert.match(state.answerText, /Final answer from evidence/);
+});
+
+test("direct mode lets the model fetch a photo itself and keep the gallery card", async () => {
+  const state = writerState();
+  state.turn.directAgent = true;
+  state.turn.question = { role: "user", content: "who is bill clinton" };
+  state.turn.questionContent = "who is bill clinton";
+  state.turn.tools = [...state.turn.tools, { type: "function", function: { name: "image_search" } }];
+  state.allowed = ["image_search", "research", "web_search", "read_url"];
+  // What routeStep does for direct turns: no visual denies, every card kind allowed.
+  state.plan.presentation.allowedCards = [...STRUCTURED_CARDS];
+  state.plan.presentation.forbiddenCards = [];
+  state.plan.presentation.forbiddenTools = [];
+  let streams = 0;
+  let tools = 0;
+  let firstSystem = "";
+  let secondSystem = "";
+  await runStep({
+    state,
+    io: io(),
+    deps: writerDeps({
+      streamProvider: async (options) => {
+        streams += 1;
+        if (streams === 1) {
+          firstSystem = options.systemPrompt || "";
+          return {
+            text: "",
+            model: "muse-ember-1.1-free",
+            provider: "opencode-go",
+            usage: {},
+            finishReason: "tool_calls",
+            toolCalls: [
+              {
+                id: "call-photo",
+                type: "function",
+                function: { name: "image_search", arguments: JSON.stringify({ query: "Bill Clinton portrait" }) },
+              },
+            ],
+          };
+        }
+        secondSystem = options.systemPrompt || "";
+        return {
+          text: 'William Jefferson Clinton is the 42nd President.\n\n```gallery\n[{"image":"https://example.test/clinton.jpg","title":"Bill Clinton"}]\n```',
+          model: "muse-ember-1.1-free",
+          provider: "opencode-go",
+          usage: {},
+          finishReason: "stop",
+          toolCalls: [],
+        };
+      },
+      executeTool: async (_env, name) => {
+        tools += 1;
+        assert.equal(name, "image_search");
+        return "1. Bill Clinton portrait\nimage: https://example.test/clinton.jpg\npage: https://example.test/bill-clinton";
+      },
+    }),
+  });
+  assert.equal(tools, 1);
+  assert.equal(streams, 2);
+  // The first-round guidance tells the model to fetch a photo for a named
+  // subject alongside its evidence search, instead of the generic
+  // "only for a material evidence gap" policy that talked it out of photos.
+  assert.match(firstSystem, /call image_search in the same first round as your evidence search/);
+  assert.doesNotMatch(firstSystem, /only for a material evidence gap/);
+  // The gallery the model chose survives sanitisation in direct mode...
+  assert.match(state.answerText, /```gallery/);
+  assert.equal(state.verification?.ok, true);
+  // ...and the writer was told candidates exist, not to leave photos out.
+  assert.match(secondSystem, /Photographs: candidates are in the tool results/);
+  assert.doesNotMatch(secondSystem, /Leave out photographs/);
 });
 
 test("research context keeps full pages ahead of snippets", () => {

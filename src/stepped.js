@@ -22,7 +22,7 @@
 
 import { newTrace, pushEvent, traceOutcome, traceRoute } from "./lib/trace.js";
 import { sourceOfTools } from "./lib/context.js";
-import { cardKindForFence } from "./lib/plan.js";
+import { STRUCTURED_CARDS, cardKindForFence } from "./lib/plan.js";
 import { finalizePhotoAnnotation, requestsPhotoAnnotation, PHOTO_ANNOTATION_GUIDANCE, PHOTO_GUIDANCE } from "./lib/vision.js";
 import { researchReviewPrompt, validateResearchReview } from "./lib/researchCoverage.js";
 
@@ -782,7 +782,7 @@ export function mergeContinuation(partial, more) {
 export function offerPhotographs(state) {
   if (state.photographsOffered) return;
   const kind = state.plan?.presentation?.kind;
-  if (!["visual", "photo", "gallery"].includes(kind)) return;
+  if (!state.turn?.directAgent && !["visual", "photo", "gallery"].includes(kind)) return;
   const hasImages = Boolean(state.imageCandidates?.length || /https?:\/\/[^\s)"']+\.(?:jpe?g|png|webp)/i.test(state.evidenceText || ""));
   if (!hasImages) return;
   state.photographsOffered = true;
@@ -1166,6 +1166,22 @@ async function routeStep(state, io, deps) {
       state.plan = deps.planWithAvailableTools(state.plan, new Set());
     }
   }
+  // Direct agent mode: the heuristic presentation is a guess (there is no
+  // classifier verdict behind it), so it must not deny the model its tools
+  // or strip its cards. Every tool the user's groups offer stays available
+  // and every card kind may survive sanitisation — measured live, a
+  // "who is Bill Clinton" turn was text-only solely because the heuristic
+  // text plan denied image_search and stripped galleries.
+  if (turn.directAgent && state.plan?.presentation) {
+    state.plan.presentation = {
+      ...state.plan.presentation,
+      allowedCards: [...STRUCTURED_CARDS],
+      forbiddenCards: [],
+      forbiddenTools: [],
+      tools: { ...(state.plan.presentation.tools || {}), deny: [] },
+    };
+    if (state.plan.tools) state.plan.tools = { ...state.plan.tools, deny: [] };
+  }
   state.visualVerdict = routed?.visual || "";
   try {
     await io.env.DB.prepare("UPDATE route_log SET visual = ? WHERE turn_id = ?")
@@ -1314,7 +1330,10 @@ async function routeStep(state, io, deps) {
   // turn because image_search belongs to the enabled Web group.
   const kind = state.plan?.presentation?.kind;
   const forbiddenVisual = new Set(state.plan?.presentation?.forbiddenTools || []);
-  if (kind === "text" || kind === "diagram" || kind === "chart" || kind === "infographic") {
+  if (turn.directAgent) {
+    // Direct mode: presentation is heuristic only — no visual ceilings. The
+    // model decides whether a picture, map or generated image helps.
+  } else if (kind === "text" || kind === "diagram" || kind === "chart" || kind === "infographic") {
     for (const name of ["generate_image", "edit_image", "show_map"]) forbiddenVisual.add(name);
   } else if (kind === "visual" || kind === "photo" || kind === "gallery") {
     forbiddenVisual.add("generate_image");
@@ -2122,6 +2141,12 @@ export function sanitizePresentation(text, plan) {
 function presentationNoteFor(plan, state = null) {
   const kind = plan?.presentation?.kind || "text";
   if (kind === "text") {
+    if (state?.turn?.directAgent) {
+      const available = Boolean(state?.imageCandidates?.length || /https?:\/\/[^\s)"']+\.(?:jpe?g|png|webp)/i.test(state?.evidenceText || ""));
+      return available
+        ? "Use plain Markdown for this answer. Use a short list for steps or options, a table when it makes comparison easier, and headings only when they help the reader scan. Photographs: candidates are in the tool results — include one place card or a gallery with only those candidates when a picture genuinely helps (for example a named person or place). Never invent an image URL, never use a wrong-person photo, and never generate a depiction of a real person or event."
+        : "Use plain Markdown for this answer. Use a short list for steps or options, a table when it makes comparison easier, and headings only when they help the reader scan. If the question is about a named person, place, organisation, product or animal, call image_search in your first round alongside your evidence search (query and focus = the subject's name) unless the user asked for words only, then include a picture only if a candidate clearly depicts the subject. Never invent an image URL, never use a wrong-person photo, and never generate a depiction of a real person or event; generate or edit an image only when the user asked for a picture to be made.";
+    }
     return "Use plain Markdown for this answer. Use a short list for steps or options, a table when it makes comparison easier, and headings only when they help the reader scan. Leave out photographs and galleries.";
   }
   if (kind === "visual" || kind === "photo" || kind === "gallery") {
@@ -2249,6 +2274,8 @@ function buildWriterSystem(state, turn, deps, { writerProvider, briefPlan, cardN
       : "\n\nThis turn is a form or policy no-tools answer. Write from the conversation, any supplied photos, and established knowledge. Do not call or announce any tool."
     : turn.nativeSearch
       ? "\n\nUse the provider's web search first, then write the answer from its results. Follow the presentation instructions below."
+      : turn.directAgent && turn.useTools && writerProvider !== "groq"
+      ? "\n\nYou are answering directly, with tools available. Call a tool whenever it materially improves the evidence or the presentation: search the web for current or checkable facts, and for a named person, place, organisation, product or animal whose appearance matters, call image_search in the same first round as your evidence search (query and focus = the subject's name) unless the user asked for words only. Otherwise call no tool. Markdown structure and cards are allowed. Never emit tool-call XML or a code block as a substitute for prose."
       : turn.useTools && writerProvider !== "groq"
       ? "\n\nWrite the final answer now from the gathered evidence. You may call a provided tool only for a material evidence gap; otherwise call no tool. Markdown structure and planned cards are allowed. Never emit tool-call XML or a code block as a substitute for prose."
       : turn.useTools

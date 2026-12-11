@@ -86,4 +86,13 @@ test("direct agent mode is Muse-to-Muse only and skips the engine chain", () => 
   // No classifier verdict in direct mode: the heuristic lightweight default
   // must not caveat stable answers the model chose not to search for.
   assert.match(stepped, /!\(turn\.directAgent && state\.plan\?\.evidence\?\.lightweight === true\)/);
+  // Media is the model's choice in direct mode: the heuristic text plan must
+  // not deny image tools or strip gallery/map/chart cards (measured live on
+  // "who is bill clinton": text-only solely because of the text plan's denies).
+  assert.match(stepped, /allowedCards: \[\.\.\.STRUCTURED_CARDS\]/);
+  assert.match(stepped, /if \(turn\.directAgent\) \{\s*\n {4}\/\/ Direct mode: presentation is heuristic only/);
+  assert.match(stepped, /state\?\.turn\?\.directAgent\) \{\n {6}const available/);
+  assert.match(stepped, /call image_search in the same first round as your evidence search/);
+  assert.match(stepped, /call image_search in your first round alongside your evidence search/);
+  assert.match(stepped, /if \(!state\.turn\?\.directAgent && !\["visual", "photo", "gallery"\]\.includes\(kind\)\) return;/);
 });

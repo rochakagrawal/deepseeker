@@ -17,7 +17,7 @@ import { presentationRequests } from "./intent.js";
 import { requestsPhotoAnnotation } from "./vision.js";
 
 /** Every fenced language the client can turn into a structured card. */
-const STRUCTURED_CARDS = Object.freeze([
+export const STRUCTURED_CARDS = Object.freeze([
   "place",
   "hours",
   "flow",
