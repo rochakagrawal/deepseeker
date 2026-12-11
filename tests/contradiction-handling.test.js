@@ -46,11 +46,15 @@ test("an answer with no source list is left whole", () => {
   assert.deepEqual(splitSourcesBlock(answer), { body: answer, sources: "" });
 });
 
-test("the handler uses the label and the split, not an ad hoc slice", () => {
+test("the handler labels contradicted claims for the caveat, with no rewrite", () => {
   const engine = readFileSync(new URL("../src/stepped.js", import.meta.url), "utf8");
-  assert.match(engine, /\.map\(\(entry\) => claimLabel\(entry\.claim\)\)/);
-  assert.match(engine, /splitSourcesBlock\(answer\.text\)/);
+  assert.match(engine, /\.map\(\(\{ claim, reason \}\) =>/);
+  assert.match(engine, /claimLabel\(claim\)/);
   assert.doesNotMatch(engine, /entry\.claim\.replace\(\/\\s\+\/g, " "\)\.slice\(0, 80\)/);
+  // The correction rewrite (and its sources-block split) is gone: the answer
+  // stands and the caution heading carries the labelled claims.
+  assert.doesNotMatch(engine, /splitSourcesBlock\(answer\.text\)/);
+  assert.match(engine, /Claims to treat with caution/);
   // Which path a contradiction took is in the trace, not only in the answer.
   assert.match(engine, /contradicted claims were noted, not corrected/);
 });

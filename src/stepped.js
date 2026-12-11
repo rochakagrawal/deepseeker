@@ -24,7 +24,7 @@ import { newTrace, pushEvent, traceOutcome, traceRoute } from "./lib/trace.js";
 import { sourceOfTools } from "./lib/context.js";
 import { cardKindForFence } from "./lib/plan.js";
 import { finalizePhotoAnnotation, requestsPhotoAnnotation, PHOTO_ANNOTATION_GUIDANCE, PHOTO_GUIDANCE } from "./lib/vision.js";
-import { missingResearchItems, researchDraftPrompt, researchReviewPrompt, validateResearchReview } from "./lib/researchCoverage.js";
+import { researchReviewPrompt, validateResearchReview } from "./lib/researchCoverage.js";
 
 export const STEP_VERSION = 4;
 
@@ -266,6 +266,7 @@ export function packTurn(turn) {
     memory: turn.memory,
     reference: turn.reference,
     fastRequested: turn.fastRequested,
+    directAgent: turn.directAgent === true,
     deepResearch: turn.deepResearch,
     forceSearch: turn.forceSearch,
     region: turn.region || "",
@@ -412,32 +413,6 @@ export function collectCitationEntries(text, evidenceText, sources) {
     entries.push({ number, sentence, url, text: page, offset: match.index });
   }
   return entries;
-}
-
-const REVISION_META_LEAK =
-  /\b(?:supplied|provided|given)\s+(?:revision|evidence|excerpt|checklist|material)\b|\brevision\s+(?:excerpt|evidence|checklist)\b/i;
-
-/**
- * Whether a repair rewrite may replace the draft it was asked to revise.
- *
- * Measured live (Muse Ember, researched turn): the checker flagged one
- * review item, the revision answered "I cannot verify … from the supplied
- * revision excerpt", dropped every citation marker and replaced a sourced
- * draft with a hedged one. A repair that talks about its own inputs, loses
- * all of the draft's citations, or shrinks to under half its length has not
- * repaired anything — the grounded draft (and its caveat) stays.
- */
-export function revisionIsUsable(original, revised) {
-  const next = String(revised || "").trim();
-  if (!next) return false;
-  if (REVISION_META_LEAK.test(next)) return false;
-  const prev = String(original || "");
-  const markers = (text) => (String(text || "").match(/\[{1,2}\d{1,2}\]{1,2}/g) || []).length;
-  if (markers(prev) > 0 && markers(next) === 0) return false;
-  const words = (text) => String(text || "").trim().split(/\s+/).filter(Boolean).length;
-  const before = words(prev);
-  if (before >= 40 && words(next) < before / 2) return false;
-  return true;
 }
 
 /**
@@ -689,9 +664,6 @@ export function capProse(text, sentences) {
     .filter((part) => part.length > 0)
     .join("\n\n");
 }
-
-/** Words in an answer, counted the way the trace and the diagnostics count them. */
-const proseWords = (value) => String(value || "").split(/\s+/).filter(Boolean).length;
 
 /** Keep ranked image candidates for the writer. The engine never chooses how
  * many to show or auto-appends a place/gallery card; that is model judgment. */
@@ -1124,8 +1096,11 @@ async function routeStep(state, io, deps) {
   const question = turn.question;
   const routeStartedAt = Date.now();
   if (turn.useTools && !turn.nativeSearch) state.gatherStartedAt = Date.now();
+  // Direct agent mode (Muse Ember for the whole turn) skips this route call:
+  // the heuristic plan still sets shape, evidence requirement and budget, and
+  // the model itself decides which tools to call in the writer loop.
   let routed = null;
-  if (turn.useTools && !turn.nativeSearch) {
+  if (turn.useTools && !turn.nativeSearch && !turn.directAgent) {
     routed = await deps.routeQuestion(io.env, question.content, turn.context, {
       deep: turn.deepResearch,
       forceSearch: turn.forceSearch,
@@ -1404,11 +1379,18 @@ async function routeStep(state, io, deps) {
   // round. Only a turn that will actually research gets one.
   state.planPending = Boolean(
     turn.useTools &&
+      !turn.directAgent &&
       !turn.nativeSearch &&
       (state.plan?.steps || []).some(
         (entry) => entry.tool === "research" && Array.isArray(entry.args?.queries) && entry.args.queries.length > 0,
       ),
   );
+  // Direct mode skips the gather step, which is where planned photographs are
+  // fetched — fetch them here instead, before the writer loop starts.
+  if (turn.directAgent) {
+    const photoStep = (state.plan?.steps || []).find((entry) => entry.tool === "image_search");
+    if (photoStep) await ensurePhotoEvidence(state, io, deps, photoStep.args || {});
+  }
   state.phase = state.pendingRoutedTool ? "route_tool" : "gather";
   return {};
 }
@@ -1703,6 +1685,12 @@ async function gatherStep(state, io, deps) {
         });
       }
     }
+    return {};
+  }
+  // Direct agent mode: no engine pre-run research and no gather rounds. The
+  // writer (the same model) calls tools itself in the write loop.
+  if (turn.directAgent) {
+    state.phase = "write";
     return {};
   }
   // Direct mode with the globe on searches inside the writer; nothing to gather.
@@ -2297,7 +2285,8 @@ function buildWriterSystem(state, turn, deps, { writerProvider, briefPlan, cardN
 
 function canReviewPlannedResearch(state) {
   const turn = state.turn;
-  return (state.plan?.researchRequirements?.length || 0) >= 2 && turn.useTools && !turn.nativeSearch &&
+  return !turn.directAgent &&
+    (state.plan?.researchRequirements?.length || 0) >= 2 && turn.useTools && !turn.nativeSearch &&
     !turn.fastRequested && !state.routed?.noTools && state.plan?.evidence?.required &&
     turn.groups?.web === true &&
     !(state.plan.tools?.deny || []).includes("research") &&
@@ -2434,8 +2423,10 @@ async function writeStep(state, io, deps) {
       ? turn.writerKey || deps.serverKey(io.env, "groq")
       : turn.writerKey || state.key;
   // The routed plan owns the brief (routeStep stores it on state.plan); the
-  // turn's budget copy is the fallback for turns that skip routing.
-  const briefPlan = state.plan?.brief || turn.plan?.brief || null;
+  // turn's budget copy is the fallback for turns that skip routing. Direct
+  // agent mode has no gather rounds for the section calls to stand on, so a
+  // brief there is written by the normal tool-aware writer loop instead.
+  const briefPlan = turn.directAgent ? null : state.plan?.brief || turn.plan?.brief || null;
   let sectioned = false;
   // A built document already has its file: the answer is the link, not prose.
   const documentAnswer = state.document
@@ -2628,10 +2619,13 @@ async function writeStep(state, io, deps) {
       // put the result in the same thread, and let it continue. Two extra
       // rounds cover a missing figure and a follow-up read.
       let gapRounds = 0;
+      // Direct agent mode gets the plan's round budget for the writer loop;
+      // other turns keep the two gap rounds that cover a missing figure.
+      const gapRoundLimit = turn.directAgent ? Math.max(2, Number(state.limits?.rounds) || 4) : 2;
       while (
         Array.isArray(answer.toolCalls) &&
         answer.toolCalls.length > 0 &&
-        gapRounds < 2 &&
+        gapRounds < gapRoundLimit &&
         Date.now() < state.deadlineAt - 30_000
       ) {
         gapRounds += 1;
@@ -2891,147 +2885,23 @@ async function writeStep(state, io, deps) {
       answer.text = deps.stripInstructionEcho ? deps.stripInstructionEcho(cleaned) : cleaned;
     }
 
-    /**
-     * One search, one revision, then replace the bubble.
-     *
-     * Used when an answer claims a search that never ran, and when a turn the
-     * evidence policy called checkable arrives with no source at all. Bounded
-     * by the turn budget: when the check cannot run, the footer says so rather
-     * than the answer pretending it was verified.
-     */
-    const reviseWithSearch = async ({ query, pages: wantedPages, instruction }) => {
-      const canSearch =
-        turn.useTools === true &&
-        turn.nativeSearch !== true &&
-        state.routed?.noTools !== true &&
-        state.plan?.intent !== "form" &&
-        turn.groups?.web === true &&
-        (turn.tools || []).some((tool) => ["research", "web_search"].includes(tool.function?.name)) &&
-        state.counts.web_search < state.limits.search &&
-        Date.now() < state.deadlineAt - 30_000;
-      if (!canSearch) return "";
-      const asked = String(query || "").slice(0, 300);
-      const pages = Number(wantedPages) > 0 ? Math.min(6, Number(wantedPages)) : 3;
-      const cost = deps.toolCost("research", { deep: false, pages });
-      const signature = typeof deps.toolSignature === "function"
-        ? deps.toolSignature({ function: { name: "research", arguments: JSON.stringify({ query: asked }) } })
-        : `research:${asked}`;
-      if (
-        state.subrequests + cost > state.limits.subrequests - (io.stepped === true ? 3 : 4) ||
-        state.executed >= state.limits.calls ||
-        state.seen.includes(signature)
-      ) return "";
-      state.subrequests += cost;
-      state.executed += 1;
-      state.toolCallsUsed = state.executed;
-      state.seen.push(signature);
-      try {
-        const found = await deps.executeTool(
-          io.env,
-          "research",
-          { query: asked, pages: pages || 2 },
-          {
-            webProvider: turn.webProvider,
-            conversationId: turn.conversation.id,
-            deep: false,
-            onTrace: traceHook(state),
-          },
-        );
-        const text = String(found || "").trim();
-        if (!text) return "";
-        state.counts.web_search += 1;
-        appendEvidence(state, text);
-        state.toolsUsed.push({ name: "research", ok: true, args: { query: asked } });
-        try {
-          addSources(state, text);
-        } catch {
-          // Source extraction is best effort; the evidence is still in context.
-        }
-        writerSystem = buildWriterSystem(state, turn, deps, { writerProvider, briefPlan, cardNote });
-        const fixedStartedAt = Date.now();
-        const fixed = await deps.callProvider({
-          provider: writerProvider,
-          model: turn.writerModel || turn.modelForTurn,
-          messages: [
-            ...state.thread,
-            { role: "assistant", content: answer.text },
-            { role: "user", content: `${instruction}\n\n${deps.wrapUntrusted("research", evidenceForContext(text))}` },
-          ],
-          systemPrompt: writerSystem,
-          key: writerKey,
-          conversationId: turn.conversation.id,
-          reasoningEffort: deps.effortForRound(turn.plan, { toolRan: true }),
-          fallback: deps.fallbackFor(io.env, writerProvider),
-          signal: io.signal,
-        });
-        state.stageMs.model += Date.now() - fixedStartedAt;
-        addUsage(state, fixed.usage);
-        const again = deps.stripToolText(String(fixed.text || "").trim());
-        return again ? (deps.stripInstructionEcho ? deps.stripInstructionEcho(again) : again) : "";
-      } catch {
-        // A failed correction leaves the footer below.
-        return "";
-      }
-    };
+    // No revision passes. Measured live, the rewrite-after-the-fact passes
+    // (search correction, draft repair, prose deepening, contradiction
+    // rewrite) cost whole extra model calls, arrived after the reader had
+    // seen the draft, and could replace a grounded answer with a worse one
+    // that talked about its own inputs. The flags below only label the
+    // answer honestly in the footer; the text the writer streamed stands.
 
-    /**
-     * Revise an answer against evidence already in hand, without searching.
-     *
-     * Used when the claim verifier finds a contradiction and the answer has no
-     * cards or sections to lose. Bounded like the search correction: one call,
-     * and the caller keeps the caveat when it returns nothing.
-     */
-    const reviseAnswer = async ({ body, instruction, evidence }) => {
-      try {
-        const startedAt = Date.now();
-        const fixed = await deps.callProvider({
-          provider: writerProvider,
-          model: turn.writerModel || turn.modelForTurn,
-          messages: [
-            ...state.thread,
-            { role: "assistant", content: body },
-            {
-              role: "user",
-              content: `${instruction}\n\n${deps.wrapUntrusted("revision evidence", evidence, 4000)}`,
-            },
-          ],
-          systemPrompt: writerSystem,
-          key: writerKey,
-          conversationId: turn.conversation.id,
-          reasoningEffort: deps.effortForRound(turn.plan, { toolRan: true }),
-          fallback: deps.fallbackFor(io.env, writerProvider),
-          signal: io.signal,
-        });
-        state.stageMs.model += Date.now() - startedAt;
-        addUsage(state, fixed.usage);
-        const again = deps.stripToolText(String(fixed.text || "").trim());
-        return again ? (deps.stripInstructionEcho ? deps.stripInstructionEcho(again) : again) : "";
-      } catch {
-        return "";
-      }
-    };
+
 
     // A search that never ran cannot be claimed. Detection is deterministic;
-    // the correction is one bounded check and one revision when the budget
-    // allows, and an honest label when it does not.
+    // the answer stands as written and the footer labels it. No revision.
     if (
       typeof deps.claimsUnrunSearch === "function" &&
       deps.claimsUnrunSearch(answer.text, state.toolsUsed)
     ) {
-      pushEvent(state.trace, { kind: "note", note: "answer claimed a search that did not run" });
-      const revised = await reviseWithSearch({
-        query: turn.question.content,
-        pages: 2,
-        instruction:
-          "A web search has now been run. Rewrite the answer using it. Do not claim any search beyond this one, and do not say a search found nothing unless the evidence really contains nothing.",
-      });
-      if (revised) {
-        answer = { ...answer, text: revised };
-        io.send({ type: "reset" });
-        io.send({ type: "delta", text: revised });
-      } else {
-        state.phantomSearchUncorrected = true;
-      }
+      pushEvent(state.trace, { kind: "note", note: "answer claimed a search that did not run; kept as written" });
+      state.phantomSearchUncorrected = true;
     }
 
     // The evidence contract, checked afterwards.
@@ -3039,35 +2909,31 @@ async function writeStep(state, io, deps) {
     // The classifier may say an answer is checkable, but the engine no longer
     // searches behind the writer's back: the writer has the thread, the tools
     // and the requirement, and decides. If it answers anyway with no source at
-    // all, this runs the check once and asks for one revision — never a silent
-    // unchecked answer presented as verified.
+    // all, the answer stands and the footer says no source could be checked —
+    // never a silent unchecked answer presented as verified, and no revision.
+    // Text answers only: a generated image, a map or a flight card is its own
+    // evidence, and computed answers (run_python/wolfram above) likewise.
     if (
       turn.useTools === true &&
+      state.plan?.presentation?.kind === "text" &&
       state.plan?.evidence?.required &&
+      // Direct mode has no classifier verdict: its evidence requirement is the
+      // heuristic default ("lightweight" = no explicit current/trust signal),
+      // so a model that chose not to search is not caveated for stable facts.
+      !(turn.directAgent && state.plan?.evidence?.lightweight === true) &&
       !state.plan?.evidence?.selfEvident &&
       !state.correctedForEvidence &&
       state.sources.length === 0 &&
       state.counts.web_search === 0 &&
       !state.toolsUsed.some(
-        (tool) => tool.ok !== false && /^gmail_|^calendar_|^(research|web_search|read_url|firecrawl)$/.test(tool.name),
+        (tool) =>
+          tool.ok !== false &&
+          /^gmail_|^calendar_|^(research|web_search|read_url|firecrawl|run_python|wolfram)$/.test(tool.name),
       )
     ) {
       state.correctedForEvidence = true;
-      pushEvent(state.trace, { kind: "note", note: "answer had no source; one correction ran" });
-      const revised = await reviseWithSearch({
-        query: turn.question.content,
-        pages: state.plan.evidence.mode === "current" ? 2 : 3,
-        instruction:
-          "This answer needed a source and was written without one. A search has now been run. Rewrite the answer using the evidence: keep what it supports, drop or qualify what it does not, and do not invent citations.",
-      });
-      if (revised) {
-        answer = { ...answer, text: revised };
-        io.send({ type: "reset" });
-        io.send({ type: "delta", text: revised });
-      } else {
-        state.evidenceUnchecked = state.sources.length === 0;
-        state.evidenceRewriteFailed = state.sources.length > 0;
-      }
+      pushEvent(state.trace, { kind: "note", note: "answer had no source; kept as written" });
+      state.evidenceUnchecked = true;
     }
 
     // A brief is checked for coverage, not for length: sections the writer
@@ -3177,124 +3043,6 @@ async function writeStep(state, io, deps) {
       }
     }
 
-    // The prose floor is a contract, so a plain answer is held to it too.
-    //
-    // `prose.minWords` is declared by the plan, asserted by assertPlanShape and
-    // tested as executable — but only a brief ever had a length pass, so a
-    // detailed text answer could ship at a third of its target with no headings
-    // and nothing in the turn would notice. One deepening pass, bounded exactly
-    // like the brief's: a single call, inside the deadline, and the answer
-    // already written is kept if it cannot run.
-    const proseMin = Number(state.plan?.prose?.minWords || 0);
-    if (
-      !briefPlan &&
-      !state.deepenedForProse &&
-      proseMin > 0 &&
-      state.plan?.presentation?.kind === "text" &&
-      !state.plan?.prose?.singleSentence &&
-      proseWords(answer.text) < proseMin &&
-      Date.now() < state.deadlineAt - 90_000
-    ) {
-      state.deepenedForProse = true;
-      pushEvent(state.trace, {
-        kind: "note",
-        note: `answer was ${proseWords(answer.text)} words of a ${proseMin}-word floor; one deepening pass ran`,
-      });
-      const deeperStartedAt = Date.now();
-      try {
-        const coverage = state.plan?.prose?.coverage || state.plan?.prose?.structure || [];
-        // Not streamed: the rewrite is only shown once it is known to be longer
-        // than what the reader already has.
-        const deeper = await deps.callProvider({
-          provider: writerProvider,
-          model: turn.writerModel || turn.modelForTurn,
-          messages: [
-            ...state.thread,
-            { role: "assistant", content: answer.text },
-            {
-              role: "user",
-              content:
-                `The answer above is thinner than the question needs: about ${proseWords(answer.text)} words where this answer is planned at roughly ${Number(state.plan?.prose?.targetWords || proseMin)} words.` +
-                (coverage.length ? ` Develop these parts: ${coverage.join(", ")}.` : "") +
-                " Rewrite the whole answer at that length, under headings that fit the subject. Keep what is already correct, do not repeat sentences already written, do not invent facts or citations, and do not add a preamble or a closing summary.",
-            },
-          ],
-          systemPrompt: writerSystem,
-          key: writerKey,
-          conversationId: turn.conversation.id,
-          reasoningEffort: deps.effortForRound(turn.plan, { toolRan: state.toolsUsed.length > 0, depth: state.plan?.prose?.depth }),
-          fallback: deps.fallbackFor(io.env, writerProvider),
-          signal: io.signal,
-        });
-        state.stageMs.model += Date.now() - deeperStartedAt;
-        addUsage(state, deeper.usage);
-        const raw = deps.stripToolText ? deps.stripToolText(String(deeper.text || "").trim()) : String(deeper.text || "").trim();
-        const deeperText = deps.stripInstructionEcho ? deps.stripInstructionEcho(raw) : raw;
-        // A rewrite may only replace the answer if it is actually longer: a
-        // deepening pass that returns less must not cost the reader anything.
-        if (deeperText && proseWords(deeperText) > proseWords(answer.text)) {
-          io.send({ type: "reset" });
-          io.send({ type: "delta", text: deeperText });
-          answer.text = deeperText;
-          state.streamedText = deeperText;
-        } else {
-          pushEvent(state.trace, { kind: "note", note: "deepening pass returned nothing longer; kept the original answer" });
-        }
-      } catch {
-        // A deepening pass that fails must not lose the answer already written.
-      }
-    }
-
-    // Check the deliverable before exposing it. A repair reuses the evidence
-    // already read and runs only for an answerable omission.
-    const reviewSignal = stageResearchAnswer ? optionalTurnDeadlineSignal(state, io) : null;
-    if (reviewSignal && state.subrequests + 4 <= state.limits.subrequests &&
-        Date.now() < state.deadlineAt - 16_000 && state.plan?.presentation?.kind === "text" && !briefPlan) {
-      io.send({ type: "status", text: "Checking the full answer…" });
-      let missing = null;
-      const started = Date.now();
-      try {
-        const check = await deps.callProvider({
-          ...researchDraftPrompt(turn.question.content, state.researchReview, answer.text),
-          purpose: "research-draft",
-          provider: turn.provider,
-          model: turn.researchModel || turn.modelForTurn,
-          key: state.key,
-          conversationId: turn.conversation.id,
-          reasoningEffort: "none",
-          signal: AbortSignal.any([reviewSignal, AbortSignal.timeout(10000)]),
-        });
-        addUsage(state, check.usage);
-        missing = missingResearchItems(check.text, state.researchReview);
-      } catch {
-        // Keep the grounded draft if a checker is unavailable.
-      } finally {
-        state.stageMs.model += Date.now() - started;
-      }
-      state.researchDraftMissing = missing?.length ?? null;
-      if (missing?.length) {
-        const checklist = missing.map(({ label, evidence }) => ({
-          label,
-          source: evidence ? state.sources.indexOf(evidence.url) + 1 || evidence.url : null,
-          excerpt: evidence?.quote || null,
-        }));
-        const revised = await reviseAnswer({
-          body: answer.text,
-          instruction: "Revise this answer once. Address each omitted item using the supplied excerpt and cite its source. If an item has no support, state that specific uncertainty. Preserve the useful parts and present one complete answer.",
-          evidence: deps.wrapUntrusted("omitted items and evidence", JSON.stringify(checklist)),
-        });
-        if (revised && !revisionIsUsable(answer.text, revised)) {
-          // The rewrite talks about its inputs, lost the draft's citations or
-          // shrank away: keep the grounded draft rather than the repair.
-          pushEvent(state.trace, { kind: "note", note: "revision rejected as degraded; kept the grounded draft" });
-        } else if (revised) {
-          answer.text = revised;
-          state.researchDraftRepaired = true;
-        } else {
-          state.incomplete = true;
-        }
-      }
-    }
 
     answer.text = await deps.materialiseDataUrls(io.env, answer.text);
     if (turn.unreadableAttachment !== true && typeof deps.materialiseDocumentBlocks === "function") {
@@ -3398,9 +3146,9 @@ async function writeStep(state, io, deps) {
     // `state.claimAudit.unsupported` is what `trace.sh` reports.
 
     // Semantic claim verification, only where a wrong claim is costly and only
-    // when evidence was required. A contradiction gets one correction against
-    // the same evidence; if that cannot run, a visible caveat. Either way every
-    // verdict goes into the audit.
+    // when evidence was required. A contradiction gets a visible caveat
+    // naming the claim; the answer itself is never rewritten after the fact.
+    // Every verdict goes into the audit.
     if (
       state.plan?.evidence?.required &&
       ["reputation", "verification", "decision"].includes(state.plan.evidence.mode) &&
@@ -3421,38 +3169,14 @@ async function writeStep(state, io, deps) {
         state.claimVerification = verified;
         const contradicted = verified.claims.filter((entry) => entry.verdict === "contradicted");
         if (contradicted.length > 0) {
-          const labels = contradicted
-            .slice(0, 2)
-            .map((entry) => claimLabel(entry.claim))
-            .join("; ");
-          // One correction where a rewrite cannot lose structure: plain text,
-          // no brief, and the sources list put back afterwards.
-          const { body, sources: sourcesBlock } = splitSourcesBlock(answer.text);
-          const correctable =
-            state.plan.presentation?.kind === "text" && !briefPlan && !state.correctedForClaims;
-          let revised = "";
-          if (correctable) {
-            state.correctedForClaims = true;
-            revised = await reviseAnswer({
-              body,
-              instruction: `The evidence contradicts these claims in your answer: ${labels} — rewrite the answer using only the evidence. Correct or remove those claims, keep everything else that is supported, and do not add new claims or a Sources list.`,
-              evidence: state.evidenceText,
-            });
-          }
-          if (revised) {
-            pushEvent(state.trace, { kind: "note", note: "contradicted claims were corrected" });
-            answer.text = /\n\nSources:\n/.test(revised) ? revised : `${revised}${sourcesBlock}`;
-            state.contradictionCorrected = true;
-          } else {
-            // Say which path was taken. Without this the trace shows a
-            // contradiction and no outcome, so a failed correction and a
-            // skipped one are indistinguishable.
-            pushEvent(state.trace, { kind: "note", note: "contradicted claims were noted, not corrected" });
-            const details = contradicted.slice(0, 2).map(({ claim, reason }) =>
-              `- “${claimLabel(claim)}”${reason ? ` — ${reason}` : " — contradicted by the retrieved evidence"}`,
-            );
-            answer.text += `\n\n**Claims to treat with caution**\n\n${details.join("\n")}`;
-          }
+          // No rewrite: the answer stands and the contradicted claims are
+          // named under a caution heading. (The correction rewrite this used
+          // to run is gone with the other revision passes.)
+          pushEvent(state.trace, { kind: "note", note: "contradicted claims were noted, not corrected" });
+          const details = contradicted.slice(0, 2).map(({ claim, reason }) =>
+            `- “${claimLabel(claim)}”${reason ? ` — ${reason}` : " — contradicted by the retrieved evidence"}`,
+          );
+          answer.text += `\n\n**Claims to treat with caution**\n\n${details.join("\n")}`;
           io.send({ type: "reset" });
           io.send({ type: "delta", text: answer.text });
         }
@@ -3582,11 +3306,11 @@ async function writeStep(state, io, deps) {
     const level = String(state.writerEffort || turn.effortForTurn || "none");
     const levelNote = answerProvider === "groq" ? "provider default thinking" : level === "none" ? "thinking off" : `thinking ${level}`;
     const phantomNote = state.phantomSearchUncorrected
-      ? "_(No web search was run for this answer.)_\n\n"
+      ? "\n\n_(No web search was run for this answer.)_\n\n"
       : state.evidenceUnchecked
-        ? "_(No source could be checked for this answer.)_\n\n"
+        ? "\n\n_(No source could be checked for this answer.)_\n\n"
         : state.evidenceRewriteFailed
-          ? "_(Sources were found, but the answer could not be rewritten from them.)_\n\n"
+          ? "\n\n_(Sources were found, but the answer could not be rewritten from them.)_\n\n"
           : "";
     state.incomplete = ["length", "max_tokens"].includes(answer.finishReason) || Boolean(state.incomplete) ||
       Boolean(briefPlan && typeof deps.missingSections === "function" && deps.missingSections(answer.text, briefPlan.outline).length);

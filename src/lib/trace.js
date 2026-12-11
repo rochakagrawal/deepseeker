@@ -73,6 +73,9 @@ export function traceRoute(state, turn, routed, limits) {
     reasoning: turn?.reasoningMode || "",
     effort: turn?.effortForTurn || "",
     fast: turn?.fastRequested === true,
+    // Direct agent mode (Muse Ember for the whole turn): no classifier
+    // route, no planner/coverage/draft checks — the writer loop drives tools.
+    agent: turn?.directAgent === true,
     globe: turn?.forceSearch === true,
     deep: turn?.deepResearch === true,
   };

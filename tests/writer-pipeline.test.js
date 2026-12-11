@@ -307,7 +307,7 @@ test("weak required evidence goes to gather even when a page was read", async ()
   assert.equal(calls, 1);
 });
 
-test("a source-less checkable answer is rewritten after research instead of silently keeping the draft", async () => {
+test("a source-less checkable answer stands as written and is labelled, never revised", async () => {
   const state = writerState();
   state.plan.evidence = { mode: "current", required: true, selfEvident: false };
   state.plan.prose = { depth: "standard", targetWords: 0, maxWords: 0, structure: [] };
@@ -315,7 +315,7 @@ test("a source-less checkable answer is rewritten after research instead of sile
   state.sources = [];
   state.counts.web_search = 0;
   let writerCalls = 0;
-  let revisionSystem = "";
+  let toolCalls = 0;
   await runStep({
     state,
     io: io(),
@@ -324,24 +324,108 @@ test("a source-less checkable answer is rewritten after research instead of sile
         writerCalls += 1;
         return { text: "An unchecked draft.", model: "deepseek-v4.1-flash", provider: "opencode-go", usage: {}, finishReason: "stop", toolCalls: [] };
       },
-      executeTool: async (_env, name) => {
-        assert.equal(name, "research");
-        return "Research: test\n\nSearch results:\nhttps://snippet.test\n\n--- https://page.test (Page) ---\nThe verified fact is here.";
+      executeTool: async () => {
+        toolCalls += 1;
+        return "";
       },
-      callProvider: async (options) => {
+      callProvider: async () => {
         writerCalls += 1;
-        revisionSystem = options.systemPrompt;
         return { text: "A rewritten answer grounded in the page.", model: "deepseek-v4.1-flash", provider: "opencode-go", usage: {}, finishReason: "stop", toolCalls: [] };
       },
     }),
   });
-  assert.equal(writerCalls, 2);
-  assert.equal(state.sources[0], "https://page.test");
-  assert.ok(state.sources.includes("https://snippet.test"));
-  assert.match(state.answerText, /rewritten answer grounded/);
-  assert.doesNotMatch(state.answerText, /unchecked draft/);
-  assert.match(revisionSystem, /Answer depth: standard/);
-  assert.equal(state.evidenceUnchecked, undefined);
+  // One writer call, no correction search, no rewrite: the draft is kept and
+  // the footer carries the unchecked label instead.
+  assert.equal(writerCalls, 1);
+  assert.equal(toolCalls, 0);
+  assert.match(state.answerText, /unchecked draft/);
+  assert.match(state.answerText, /No source could be checked/);
+  assert.equal(state.evidenceUnchecked, true);
+});
+
+test("direct agent mode skips the classifier route entirely", async () => {
+  const state = writerState({ phase: "route" });
+  state.turn.directAgent = true;
+  state.turnLimits = { ...state.limits };
+  const plan = state.plan;
+  let routeCalls = 0;
+  await runStep({
+    state,
+    io: io(),
+    deps: writerDeps({
+      routeQuestion: async () => {
+        routeCalls += 1;
+        return null;
+      },
+      planWithoutRouting: () => plan,
+    }),
+  });
+  assert.equal(routeCalls, 0);
+  assert.equal(state.plan, plan);
+  assert.equal(state.phase, "gather");
+  assert.equal(state.planPending, false);
+});
+
+test("direct agent mode goes straight from gather to the writer loop", async () => {
+  const state = writerState({ phase: "gather", gatherStartedAt: Date.now(), round: 0, subrequests: 0 });
+  state.turn.directAgent = true;
+  let calls = 0;
+  const result = await runStep({
+    state,
+    io: io(),
+    deps: writerDeps({
+      callProvider: async () => {
+        calls += 1;
+        return { text: "", toolCalls: [], usage: {} };
+      },
+    }),
+  });
+  assert.deepEqual(result, {});
+  assert.equal(calls, 0);
+  assert.equal(state.phase, "write");
+});
+
+test("direct agent mode lets the writer loop through tool rounds up to budget", async () => {
+  const state = writerState();
+  state.turn.directAgent = true;
+  state.limits.rounds = 4;
+  state.limits.subrequests = 500;
+  let streams = 0;
+  let tools = 0;
+  await runStep({
+    state,
+    io: io(),
+    deps: writerDeps({
+      streamProvider: async () => {
+        streams += 1;
+        if (streams <= 3) {
+          return {
+            text: "",
+            model: "muse-ember-1.1-free",
+            provider: "opencode-go",
+            usage: {},
+            finishReason: "tool_calls",
+            toolCalls: [
+              {
+                id: `call-${streams}`,
+                type: "function",
+                function: { name: "research", arguments: JSON.stringify({ query: `q${streams}` }) },
+              },
+            ],
+          };
+        }
+        return { text: "Final answer from evidence.", model: "muse-ember-1.1-free", provider: "opencode-go", usage: {}, finishReason: "stop", toolCalls: [] };
+      },
+      executeTool: async () => {
+        tools += 1;
+        return "--- https://page.test ---\nEvidence text.";
+      },
+    }),
+  });
+  // Three tool rounds (past the old two-round gap cap) then the final prose.
+  assert.equal(tools, 3);
+  assert.equal(streams, 4);
+  assert.match(state.answerText, /Final answer from evidence/);
 });
 
 test("research context keeps full pages ahead of snippets", () => {
@@ -834,7 +918,7 @@ test("coverage metadata conserves previously read topics across retries", () => 
   assert.equal(state.researchCoverage.ending, true);
 });
 
-test("multi-part research repairs an evidence gap and checks the draft before showing any prose", async () => {
+test("multi-part research repairs an evidence gap before writing, with no draft check or revision", async () => {
   const requirements = [
     { label: "License", query: "FixtureDB open source license" },
     { label: "Managed tier limits", query: "FixtureDB managed tier limit" },
@@ -872,15 +956,9 @@ test("multi-part research repairs an evidence gap and checks the draft before sh
           { index: 1, page: reviewCalls > 1 ? 2 : 1, quote: limits },
         ] }) };
       }
-      if (systemPrompt.includes("Check whether this draft")) {
-        assert.equal(provider, "opencode-go");
-        phases.push("draft check");
-        assert.equal(displayed.length, 0);
-        return { text: '{"missing":[1]}' };
-      }
-      assert.equal(provider, "groq");
-      phases.push("writer repair");
-      return { text: `${license} ${limits}` };
+      // No draft checker and no repair rewrite: any other callProvider use
+      // (a draft check or a revision) fails here.
+      assert.fail(`unexpected model call: ${systemPrompt.slice(0, 80)}`);
     },
     streamProvider: async ({ provider, onDelta }) => {
       assert.equal(provider, "groq");
@@ -894,9 +972,10 @@ test("multi-part research repairs an evidence gap and checks the draft before sh
     await runStep({ state, io: testIO, deps });
     state = JSON.parse(JSON.stringify(state));
   }
-  assert.deepEqual(phases, ["evidence check", "lookup", "evidence check", "writer draft", "draft check", "writer repair"]);
+  assert.deepEqual(phases, ["evidence check", "lookup", "evidence check", "writer draft"]);
   assert.equal(state.researchReview[1].evidence.url, limitSource);
-  assert.match(state.answerText, /100 concurrent/);
+  // The draft stands exactly as streamed — no checker, no revision pass.
+  assert.doesNotMatch(state.answerText, /100 concurrent/);
   assert.deepEqual(displayed, [state.answerText]);
 });
 

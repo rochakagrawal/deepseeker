@@ -100,7 +100,7 @@ test("a brief is written one section at a time so text appears early", () => {
   assert.match(later, /do not repeat sentences/i);
   assert.ok(sectionWords(brief, "Tax and the expat regimes") > 150);
   const stepped = readFileSync(new URL("../src/stepped.js", import.meta.url), "utf8");
-  assert.match(stepped, /const briefPlan = state\.plan\?\.brief \|\| turn\.plan\?\.brief/);
+  assert.match(stepped, /const briefPlan = turn\.directAgent \? null : state\.plan\?\.brief \|\| turn\.plan\?\.brief/);
   assert.match(stepped, /deps\.briefSectionPrompt\(briefPlan, title, previous\)/);
   assert.match(stepped, /sectioned = pieces\.length > 0/);
   // One call per section, then no deepening pass.

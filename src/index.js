@@ -48,7 +48,7 @@ import { checkClaims, findContradictions } from "./lib/claims.js";
 import { parseVerification, verificationPrompt, verifyClaimsWithModel, verifyCitationsWithModel } from "./lib/verify.js";
 import { parseImportedMessageId, pickTraceForMessage, traceText } from "./lib/trace.js";
 import { BLOCK_GUIDE } from "./lib/blocks.js";
-import { GEMINI_WRITERS, GROQ_WRITER_ID } from "./lib/models.js";
+import { GEMINI_WRITERS, GROQ_WRITER_ID, MUSE_EMBER_FREE_ID } from "./lib/models.js";
 import { planEviction } from "./storage.js";
 import { beginTurn, finishTurn, pruneTurnLog, recentTurns } from "./turnlog.js";
 import { callProvider, fallbackFor, serverKey, streamProvider, GO_DEFAULT_MODEL, DEEPSEEK_DEFAULT_MODEL } from "./provider.js";
@@ -1677,6 +1677,17 @@ async function prepareTurn(request, env, owner = "") {
   }
   // A retired id in a stored conversation maps to the provider default.
   if (/^deepseek-v4-pro$/i.test(modelForTurn)) modelForTurn = defaultModel(env, provider);
+  // Direct agent mode: Muse Ember selected for the whole turn (writer and
+  // researcher). It drives the tools itself in the writer loop, like an
+  // OpenCode agent — no classifier route, no planner pass, no engine
+  // pre-run research and no coverage/draft checks. Fast mode keeps its own
+  // stricter meaning and is excluded.
+  const directAgent =
+    provider === "opencode-go" &&
+    writerProvider === "opencode-go" &&
+    writerModel === MUSE_EMBER_FREE_ID &&
+    researchModel === MUSE_EMBER_FREE_ID &&
+    fastRequested !== true;
 
   const uploads = Array.isArray(body.images) ? body.images.filter((item) => typeof item === "string") : [];
   const images = photosForTurn(body.message, uploads, conversation.messages);
@@ -1747,7 +1758,7 @@ async function prepareTurn(request, env, owner = "") {
       ]
     : questionContent;
 
-  return { body, provider, key, groups, tools, useTools, webProvider, toolChoice, generatedImageUrl, imageGenError, conversation, reasoningEffort, effortForTurn, systemText, contextText, shapeText, context, modelForTurn, writerModel, writerProvider, writerKey, researchModel, question, questionContent, questionContentRefs, visionUsed, photoInput, photoReferences: resolved.urls.slice(0, MAX_IMAGES_PER_MESSAGE), resolved, imageCount: resolved.parts.length, memory, reference, fastRequested, deepResearch, forceSearch, unreadableAttachment: attachmentUnreadable, plan, reasoningMode, region: userRegion };
+  return { body, provider, key, groups, tools, useTools, webProvider, toolChoice, generatedImageUrl, imageGenError, conversation, reasoningEffort, effortForTurn, systemText, contextText, shapeText, context, modelForTurn, writerModel, writerProvider, writerKey, researchModel, question, questionContent, questionContentRefs, visionUsed, photoInput, photoReferences: resolved.urls.slice(0, MAX_IMAGES_PER_MESSAGE), resolved, imageCount: resolved.parts.length, memory, reference, fastRequested, directAgent, deepResearch, forceSearch, unreadableAttachment: attachmentUnreadable, plan, reasoningMode, region: userRegion };
 }
 
 async function chat(request, env, owner = "") {

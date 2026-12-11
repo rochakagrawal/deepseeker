@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { parseImportedMessageId, pickTraceForMessage } from "../src/lib/trace.js";
-import { revisionIsUsable } from "../src/stepped.js";
 
 // The Components panel 404'd for every message: traces are keyed by the
 // turn's request id, but the panel fetched by the client's message id — a
@@ -58,21 +57,33 @@ test("the panel and the stored history carry the turn's request id", () => {
   assert.match(index, /pickTraceForMessage\(traces, conversation\?\.messages/);
 });
 
-test("a degraded revision cannot replace the grounded draft", () => {
-  const draft =
-    "Today in Singapore is Friday, 11 December 2026 [1][2].\n\n" +
-    "Current CNA headline: HDB to launch more two-room flexi flats [1]. " +
-    " ".repeat(1) +
-    Array.from({ length: 60 }, (_, i) => `word${i}`).join(" ");
-  // The live failure: meta-talk about its inputs, every citation gone.
-  const degraded =
-    "Today is Friday, 11 December 2026.\n\n" +
-    "I cannot verify a current Singapore news headline from the supplied revision excerpt or supporting source for that item.";
-  assert.equal(revisionIsUsable(draft, degraded), false);
-  // Shrinking to a stub is not a repair either.
-  assert.equal(revisionIsUsable(draft, "A much shorter answer [1]."), false);
-  assert.equal(revisionIsUsable(draft, ""), false);
-  // A revision that keeps citations and covers the missing item stands.
-  const repaired = `${draft}\n\nThe headline is reported by CNA today [1].`;
-  assert.equal(revisionIsUsable(draft, repaired), true);
+test("no revision passes remain: drafts stand, labelled when unchecked", () => {
+  const stepped = readFileSync(new URL("../src/stepped.js", import.meta.url), "utf8");
+  // The rewrite-after-the-fact passes that replaced grounded drafts with
+  // worse rewrites (measured live with Muse Ember) are gone entirely.
+  assert.doesNotMatch(stepped, /reviseWithSearch|reviseAnswer|revisionIsUsable/);
+  assert.doesNotMatch(stepped, /researchDraftPrompt|deepenedForProse/);
+  assert.doesNotMatch(stepped, /one deepening pass ran|Checking the full answer/);
+  // The honest labels remain.
+  assert.match(stepped, /state\.evidenceUnchecked = true/);
+  assert.match(stepped, /state\.phantomSearchUncorrected = true/);
+  assert.match(stepped, /Claims to treat with caution/);
+});
+
+test("direct agent mode is Muse-to-Muse only and skips the engine chain", () => {
+  const index = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.match(index, /writerModel === MUSE_EMBER_FREE_ID &&\s*\n\s*researchModel === MUSE_EMBER_FREE_ID/);
+  assert.match(index, /fastRequested !== true/);
+  const stepped = readFileSync(new URL("../src/stepped.js", import.meta.url), "utf8");
+  assert.match(stepped, /directAgent: turn\.directAgent === true/);
+  // No classifier route, no planner pass, no gather rounds, no coverage review.
+  assert.match(stepped, /!turn\.nativeSearch && !turn\.directAgent/);
+  assert.match(stepped, /!turn\.directAgent &&\s*\n\s*!turn\.nativeSearch/);
+  assert.match(stepped, /if \(turn\.directAgent\) \{\s*\n\s*state\.phase = "write";/);
+  assert.match(stepped, /return !turn\.directAgent &&/);
+  // The writer loop gets the plan's round budget instead of two gap rounds.
+  assert.match(stepped, /turn\.directAgent \? Math\.max\(2, Number\(state\.limits\?\.rounds\)/);
+  // No classifier verdict in direct mode: the heuristic lightweight default
+  // must not caveat stable answers the model chose not to search for.
+  assert.match(stepped, /!\(turn\.directAgent && state\.plan\?\.evidence\?\.lightweight === true\)/);
 });
